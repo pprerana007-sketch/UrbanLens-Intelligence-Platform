@@ -1,0 +1,13 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: urbanlens
+      POSTGRES_USER: urbanlens
+      POSTGRES_PASSWORD: urbanlens_local
+    volumes:
+      - urbanlens-postgis:/var/lib/postgresql/data
+volumes:
+  urbanlens-postgis:

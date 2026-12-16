@@ -1,0 +1,234 @@
+{
+  "version": "2026.12-1",
+  "scale": {"min": 0, "max": 10, "decimals": 1},
+  "bands": [
+    {"min": 9.0, "label": "Excellent suitability", "tone": "excellent"},
+    {"min": 8.0, "label": "Very good suitability", "tone": "very-good"},
+    {"min": 7.0, "label": "Good suitability", "tone": "good"},
+    {"min": 6.0, "label": "Moderately good suitability", "tone": "moderate-good"},
+    {"min": 5.0, "label": "Average suitability", "tone": "average"},
+    {"min": 4.0, "label": "Below average suitability", "tone": "below-average"},
+    {"min": 3.0, "label": "Poor suitability", "tone": "poor"},
+    {"min": 0.0, "label": "Very poor suitability", "tone": "very-poor"}
+  ],
+  "missing_data": {
+    "_note": "A parameter is scored only when at least this share of its sub-indicator weight has data. Unscored parameters are listed separately and excluded from the weighted mean (weights are renormalised).",
+    "min_parameter_coverage": 0.5,
+    "provisional_below_coverage": 0.6
+  },
+  "radii": {"_note": "Counting radii in metres used to build features.", "counts": [300, 500, 1000, 1500], "nearest_limit": 8000},
+
+  "residential": {
+    "label": "Residential Suitability Score",
+    "parameters": [
+      {"key": "healthcare", "name": "Healthcare accessibility", "weight": 15, "datasets": ["osm"],
+       "indicators": [
+         {"feature": "nearest.Healthcare", "label": "Nearest hospital or clinic", "unit": "m", "weight": 0.5, "norm": {"type": "decay", "full": 500, "zero": 3000}},
+         {"feature": "n1500.Healthcare", "label": "Hospitals and clinics within 1.5 km", "weight": 0.3, "norm": {"type": "saturate", "target": 12}},
+         {"feature": "nearest.Pharmacies", "label": "Nearest pharmacy", "unit": "m", "weight": 0.2, "norm": {"type": "decay", "full": 400, "zero": 2000}}
+       ]},
+      {"key": "education", "name": "Education accessibility", "weight": 10, "datasets": ["osm"],
+       "indicators": [
+         {"feature": "nearest.Education", "label": "Nearest school or college", "unit": "m", "weight": 0.5, "norm": {"type": "decay", "full": 500, "zero": 3000}},
+         {"feature": "n1500.Education", "label": "Educational institutions within 1.5 km", "weight": 0.4, "norm": {"type": "saturate", "target": 15}},
+         {"feature": "nearest.Childcare", "label": "Nearest childcare", "unit": "m", "weight": 0.1, "norm": {"type": "decay", "full": 1000, "zero": 5000}}
+       ]},
+      {"key": "transport", "name": "Public transport and connectivity", "weight": 15, "datasets": ["osm", "osm_roads"],
+       "indicators": [
+         {"feature": "nearest.Metro", "label": "Nearest metro station", "unit": "m", "weight": 0.35, "norm": {"type": "decay", "full": 600, "zero": 5000}},
+         {"feature": "n500.Bus stops", "label": "Bus stops within 500 m", "weight": 0.35, "norm": {"type": "saturate", "target": 6}},
+         {"feature": "nearest.Rail stations", "label": "Nearest rail station", "unit": "m", "weight": 0.1, "norm": {"type": "decay", "full": 1500, "zero": 8000}},
+         {"feature": "road.density", "label": "Mapped road density", "unit": "km/km²", "weight": 0.2, "norm": {"type": "saturate", "target": 15}}
+       ]},
+      {"key": "environment", "name": "Environmental quality", "weight": 15, "datasets": ["osm", "aqi"],
+       "indicators": [
+         {"feature": "air.aqi", "label": "AQI at nearest monitoring station", "weight": 0.4, "norm": {"type": "range", "best": 50, "worst": 250}},
+         {"feature": "n1000.Parks & play", "label": "Parks and play areas within 1 km", "weight": 0.3, "norm": {"type": "saturate", "target": 5}},
+         {"feature": "nearest.Parks & play", "label": "Nearest park", "unit": "m", "weight": 0.15, "norm": {"type": "decay", "full": 300, "zero": 2000}},
+         {"feature": "n1500.Water bodies", "label": "Named water bodies within 1.5 km", "weight": 0.15, "norm": {"type": "saturate", "target": 2}}
+       ]},
+      {"key": "civic", "name": "Water and civic infrastructure", "weight": 10, "datasets": ["water", "osm"],
+       "indicators": [
+         {"feature": "water.line_m", "label": "Nearest mapped BWSSB water line", "unit": "m", "weight": 0.45, "norm": {"type": "decay", "full": 150, "zero": 1500}},
+         {"feature": "nearest.Police", "label": "Nearest police station", "unit": "m", "weight": 0.2, "norm": {"type": "decay", "full": 1000, "zero": 5000}},
+         {"feature": "nearest.Fire services", "label": "Nearest fire station", "unit": "m", "weight": 0.2, "norm": {"type": "decay", "full": 2000, "zero": 8000}},
+         {"feature": "n1000.Public facilities", "label": "Public facilities within 1 km", "weight": 0.15, "norm": {"type": "saturate", "target": 4}}
+       ]},
+      {"key": "flood", "name": "Flood and drainage safety", "weight": 20, "datasets": ["flood", "drains"],
+       "indicators": [
+         {"feature": "flood.exposure", "label": "Distance-weighted published flood records within 1.5 km", "weight": 0.75, "norm": {"type": "exp_penalty", "scale": 2.8}},
+         {"feature": "drain.buffer_class", "label": "Storm-drain buffer screening", "weight": 0.25, "norm": {"type": "map", "values": {"0": 10, "1": 5, "2": 2.5}}}
+       ]},
+      {"key": "amenities", "name": "Essential amenities", "weight": 10, "datasets": ["osm"],
+       "indicators": [
+         {"feature": "nearest.Groceries", "label": "Nearest grocery store", "unit": "m", "weight": 0.35, "norm": {"type": "decay", "full": 300, "zero": 2000}},
+         {"feature": "n1000.Groceries", "label": "Grocery stores within 1 km", "weight": 0.2, "norm": {"type": "saturate", "target": 8}},
+         {"feature": "n1000.Banks & ATMs", "label": "Banks and ATMs within 1 km", "weight": 0.2, "norm": {"type": "saturate", "target": 6}},
+         {"feature": "n1000.Food & drink", "label": "Restaurants and cafes within 1 km", "weight": 0.15, "norm": {"type": "saturate", "target": 20}},
+         {"feature": "nearest.Fuel and charging", "label": "Nearest fuel or charging station", "unit": "m", "weight": 0.1, "norm": {"type": "decay", "full": 1000, "zero": 5000}}
+       ]},
+      {"key": "neighbourhood", "name": "Population and neighbourhood suitability", "weight": 5, "datasets": ["census2011"],
+       "indicators": [
+         {"feature": "pop.density", "label": "Population density (Census 2011)", "unit": "persons/km²", "weight": 0.7,
+          "norm": {"type": "band", "points": [[0, 2], [3000, 6], [8000, 10], [30000, 10], [50000, 6], [80000, 3]]}},
+         {"feature": "pop.literacy", "label": "Literacy rate (Census 2011)", "unit": "%", "weight": 0.3, "norm": {"type": "range", "best": 90, "worst": 60}}
+       ]}
+    ]
+  },
+
+  "commercial": {
+    "label": "Commercial Suitability Score",
+    "default_weights": {"demand": 20, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 10, "risk": 10, "parking": 5},
+    "parameters": [
+      {"key": "demand", "name": "Target population and demand potential", "datasets": ["census2011", "osm"],
+       "indicators": [
+         {"feature": "pop.r1000", "label": "Residents within 1 km (Census 2011)", "weight": "@demand.population", "norm": {"type": "saturate", "target": "@demand.population_target"}},
+         {"feature": "workers.r1000", "label": "Workers resident within 1 km (Census 2011)", "weight": "@demand.workers", "norm": {"type": "saturate", "target": 25000}},
+         {"feature": "pois.n500", "label": "Named destinations within 500 m (footfall proxy)", "weight": "@demand.footfall", "norm": {"type": "saturate", "target": 60}},
+         {"feature": "anchor.n500", "label": "Complementary businesses within 500 m", "weight": "@demand.complementary", "norm": {"type": "saturate", "target": "@complementary_target"}}
+       ]},
+      {"key": "access", "name": "Customer accessibility", "datasets": ["osm"],
+       "indicators": [
+         {"feature": "n500.Bus stops", "label": "Bus stops within 500 m", "weight": 0.45, "norm": {"type": "saturate", "target": 8}},
+         {"feature": "nearest.Metro", "label": "Nearest metro station", "unit": "m", "weight": 0.35, "norm": {"type": "decay", "full": 500, "zero": 3000}},
+         {"feature": "pois.n300", "label": "Named destinations within 300 m (walk-in activity)", "weight": 0.2, "norm": {"type": "saturate", "target": 25}}
+       ]},
+      {"key": "competition", "name": "Competitor density and market conditions", "datasets": ["osm", "census2011"],
+       "indicators": [
+         {"feature": "comp.count", "label": "Competitors within the category radius", "weight": 0.5, "norm": {"type": "exp_penalty", "scale": "@competition.tolerance"}},
+         {"feature": "comp.pop_per_outlet", "label": "Residents per outlet including a new one", "weight": 0.5, "norm": {"type": "saturate", "target": "@competition.people_per_outlet"}}
+       ]},
+      {"key": "connectivity", "name": "Road and public transport connectivity", "datasets": ["osm", "osm_roads"],
+       "indicators": [
+         {"feature": "nearest.Metro", "label": "Nearest metro station", "unit": "m", "weight": 0.3, "norm": {"type": "decay", "full": 800, "zero": 5000}},
+         {"feature": "n1000.Bus stops", "label": "Bus stops within 1 km", "weight": 0.3, "norm": {"type": "saturate", "target": 20}},
+         {"feature": "nearest.Rail stations", "label": "Nearest rail station", "unit": "m", "weight": 0.1, "norm": {"type": "decay", "full": 1500, "zero": 8000}},
+         {"feature": "road.density", "label": "Mapped road density", "unit": "km/km²", "weight": 0.3, "norm": {"type": "saturate", "target": 15}}
+       ]},
+      {"key": "infrastructure", "name": "Commercial infrastructure", "datasets": ["osm", "water"],
+       "indicators": [
+         {"feature": "n500.Banks & ATMs", "label": "Banks and ATMs within 500 m", "weight": 0.3, "norm": {"type": "saturate", "target": 5}},
+         {"feature": "n1000.Employment hubs", "label": "Mapped commercial or industrial zones within 1 km", "weight": 0.3, "norm": {"type": "saturate", "target": 4}},
+         {"feature": "water.line_m", "label": "Nearest mapped BWSSB water line", "unit": "m", "weight": 0.2, "norm": {"type": "decay", "full": 150, "zero": 1500}},
+         {"feature": "n1000.Shopping", "label": "Malls and department stores within 1 km", "weight": 0.2, "norm": {"type": "saturate", "target": 2}}
+       ]},
+      {"key": "visibility", "name": "Business visibility and road frontage", "datasets": ["osm_roads"],
+       "indicators": [
+         {"feature": "road.arterial_m", "label": "Distance to nearest arterial road", "unit": "m", "weight": 1.0, "norm": {"type": "decay", "full": 40, "zero": 600}}
+       ]},
+      {"key": "risk", "name": "Environmental and flood risk", "datasets": ["flood", "drains", "aqi"],
+       "indicators": [
+         {"feature": "flood.exposure", "label": "Distance-weighted published flood records within 1.5 km", "weight": 0.7, "norm": {"type": "exp_penalty", "scale": 2.8}},
+         {"feature": "drain.buffer_class", "label": "Storm-drain buffer screening", "weight": 0.15, "norm": {"type": "map", "values": {"0": 10, "1": 5, "2": 2.5}}},
+         {"feature": "air.aqi", "label": "AQI at nearest monitoring station", "weight": 0.15, "norm": {"type": "range", "best": 50, "worst": 250}}
+       ]},
+      {"key": "parking", "name": "Parking and supporting amenities", "datasets": ["osm_live"],
+       "indicators": [
+         {"feature": "n500.Parking", "label": "Mapped parking within 500 m", "weight": 0.7, "norm": {"type": "saturate", "target": 3}},
+         {"feature": "nearest.Fuel and charging", "label": "Nearest fuel or charging station", "unit": "m", "weight": 0.3, "norm": {"type": "decay", "full": 800, "zero": 4000}}
+       ]}
+    ],
+    "categories": {
+      "pharmacy": {"name": "Pharmacy",
+        "weights": {"demand": 25, "access": 15, "competition": 20, "connectivity": 10, "infrastructure": 5, "visibility": 10, "risk": 10, "parking": 5},
+        "demand": {"population": 0.6, "workers": 0, "footfall": 0.1, "complementary": 0.3, "population_target": 50000},
+        "competitors": ["Pharmacies"], "competitor_radius": 500,
+        "competition": {"tolerance": 4, "people_per_outlet": 6000},
+        "complementary": ["Healthcare"], "complementary_target": 5},
+      "restaurant": {"name": "Restaurant and cafe",
+        "weights": {"demand": 20, "access": 15, "competition": 15, "connectivity": 10, "infrastructure": 10, "visibility": 15, "risk": 10, "parking": 5},
+        "demand": {"population": 0.25, "workers": 0.2, "footfall": 0.3, "complementary": 0.25, "population_target": 60000},
+        "competitors": ["Food & drink"], "competitor_radius": 500,
+        "competition": {"tolerance": 25, "people_per_outlet": 1500},
+        "complementary": ["Education", "Employment hubs", "Fitness", "Shopping", "Offices"], "complementary_target": 12},
+      "supermarket": {"name": "Supermarket",
+        "weights": {"demand": 25, "access": 10, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 5, "risk": 10, "parking": 10},
+        "demand": {"population": 0.8, "workers": 0, "footfall": 0.1, "complementary": 0.1, "population_target": 70000},
+        "competitors": ["Groceries"], "competitor_radius": 1000,
+        "competition": {"tolerance": 10, "people_per_outlet": 8000},
+        "complementary": ["Banks & ATMs", "Pharmacies"], "complementary_target": 6,
+        "notes": "Bundled OSM groups supermarkets, convenience stores and greengrocers in one category, so all count as competitors."},
+      "grocery": {"name": "Grocery store",
+        "weights": {"demand": 25, "access": 15, "competition": 20, "connectivity": 5, "infrastructure": 5, "visibility": 10, "risk": 10, "parking": 10},
+        "demand": {"population": 0.75, "workers": 0, "footfall": 0.15, "complementary": 0.1, "population_target": 45000},
+        "competitors": ["Groceries"], "competitor_radius": 500,
+        "competition": {"tolerance": 6, "people_per_outlet": 3000},
+        "complementary": ["Banks & ATMs", "Pharmacies", "Bus stops"], "complementary_target": 8},
+      "retail": {"name": "Clothing and retail",
+        "weights": {"demand": 20, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 15, "risk": 5, "parking": 5},
+        "demand": {"population": 0.35, "workers": 0.1, "footfall": 0.35, "complementary": 0.2, "population_target": 70000},
+        "competitors": ["Clothing & retail", "Shopping"], "competitor_radius": 1000,
+        "competition": {"tolerance": 15, "people_per_outlet": 5000},
+        "complementary": ["Food & drink", "Banks & ATMs", "Shopping"], "complementary_target": 20},
+      "education": {"name": "Educational institution",
+        "weights": {"demand": 25, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 5, "visibility": 5, "risk": 15, "parking": 5},
+        "demand": {"population": 0.8, "workers": 0, "footfall": 0, "complementary": 0.2, "population_target": 60000},
+        "competitors": ["Education"], "competitor_radius": 1000,
+        "competition": {"tolerance": 10, "people_per_outlet": 3500},
+        "complementary": ["Parks & play", "Childcare"], "complementary_target": 4},
+      "healthcare": {"name": "Healthcare facility",
+        "weights": {"demand": 25, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 5, "risk": 10, "parking": 5},
+        "demand": {"population": 0.8, "workers": 0, "footfall": 0, "complementary": 0.2, "population_target": 60000},
+        "competitors": ["Healthcare"], "competitor_radius": 1000,
+        "competition": {"tolerance": 8, "people_per_outlet": 4000},
+        "complementary": ["Pharmacies"], "complementary_target": 5},
+      "office": {"name": "Office space",
+        "weights": {"demand": 15, "access": 15, "competition": 5, "connectivity": 30, "infrastructure": 20, "visibility": 5, "risk": 5, "parking": 5},
+        "demand": {"population": 0.2, "workers": 0.6, "footfall": 0, "complementary": 0.2, "population_target": 60000},
+        "competitors": ["Offices"], "competitor_radius": 1000,
+        "competition": {"tolerance": 40, "people_per_outlet": 500},
+        "complementary": ["Food & drink", "Banks & ATMs", "Fitness"], "complementary_target": 25},
+      "fitness": {"name": "Fitness centre",
+        "weights": {"demand": 25, "access": 15, "competition": 15, "connectivity": 10, "infrastructure": 5, "visibility": 10, "risk": 10, "parking": 10},
+        "demand": {"population": 0.55, "workers": 0.25, "footfall": 0.1, "complementary": 0.1, "population_target": 60000},
+        "competitors": ["Fitness"], "competitor_radius": 1000,
+        "competition": {"tolerance": 5, "people_per_outlet": 10000},
+        "complementary": ["Parks & play", "Food & drink"], "complementary_target": 10},
+      "electronics": {"name": "Electronics store",
+        "weights": {"demand": 20, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 15, "risk": 5, "parking": 5},
+        "demand": {"population": 0.4, "workers": 0.1, "footfall": 0.3, "complementary": 0.2, "population_target": 80000},
+        "competitors": ["Electronics"], "competitor_radius": 1000,
+        "competition": {"tolerance": 6, "people_per_outlet": 15000},
+        "complementary": ["Shopping", "Banks & ATMs"], "complementary_target": 6},
+      "salon": {"name": "Salon and beauty services",
+        "weights": {"demand": 25, "access": 15, "competition": 15, "connectivity": 10, "infrastructure": 5, "visibility": 15, "risk": 10, "parking": 5},
+        "demand": {"population": 0.6, "workers": 0.1, "footfall": 0.2, "complementary": 0.1, "population_target": 50000},
+        "competitors": ["Salons & beauty"], "competitor_radius": 500,
+        "competition": {"tolerance": 6, "people_per_outlet": 4000},
+        "complementary": ["Fitness", "Food & drink"], "complementary_target": 10},
+      "other": {"name": "Other businesses",
+        "weights": {"demand": 20, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 10, "risk": 10, "parking": 5},
+        "demand": {"population": 0.5, "workers": 0.1, "footfall": 0.3, "complementary": 0.1, "population_target": 60000},
+        "competitors": [], "competitor_radius": 500,
+        "competition": {"tolerance": 10, "people_per_outlet": 5000},
+        "complementary": ["Banks & ATMs", "Food & drink"], "complementary_target": 10}
+    }
+  },
+
+  "risk": {
+    "levels": ["Very Low", "Low", "Moderate", "High", "Very High"],
+    "flood_record_weights": {"named_flood_prone": 1.0, "named_low_lying": 0.8, "vulnerable_unnamed": 0.6},
+    "flood_full_weight_within": 300,
+    "flood_zero_weight_at": 1500,
+    "flood_thresholds": [0.25, 1.0, 2.5, 4.5],
+    "aqi_thresholds": [50, 100, 200, 300],
+    "drain_buffers": {"primary": 50, "secondary": 35},
+    "emergency_thresholds": {"Healthcare": [1000, 2000, 3500, 5000], "Fire services": [2000, 4000, 6000, 8000]},
+    "disruption_thresholds": [1, 2, 4, 7],
+    "score_caps": {"_note": "Risk-adjusted rating = min(suitability, cap for the worst primary risk level).", "Very High": 4.0, "High": 6.0, "Moderate": 8.5},
+    "primary_for_cap": ["flood", "waterlogging", "drainage"]
+  },
+
+  "confidence": {
+    "_note": "Each dataset gets component scores 0-1. Recency is computed at request time from the dataset date and its half-life.",
+    "component_weights": {"completeness": 0.2, "reliability": 0.25, "recency": 0.2, "positional": 0.15, "coverage": 0.2}
+  },
+
+  "grid": {"cell_m": 1000, "min_population_coverage": 0.5},
+
+  "scenarios": {
+    "drainage_improvement_max_reduction": 0.6,
+    "flood_mitigation_max_reduction": 0.8,
+    "combined_flood_reduction_cap": 0.85
+  }
+}
