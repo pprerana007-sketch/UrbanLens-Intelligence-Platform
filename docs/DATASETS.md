@@ -17,6 +17,8 @@ The machine-readable registry is `urbanlens/datasets.py`. It is also stored in t
 
 The census layer is rebuilt reproducibly with `python scripts/build_census_layer.py path/to/BBMPwards.geojson`. Its total (8,443,675) matches the official BBMP 2011 figure.
 
+The unsupervised ML intelligence bundle (`urbanlens/models/ml_bundle.joblib`) and metrics summary (`urbanlens/models/ml_metrics.json`) over the 714 grid cells are rebuilt reproducibly with `python scripts/train_ml.py`.
+
 ## Integration points for missing data
 
 - **Urban heat:** add `urbanlens/public/heat.json.gz` with cell-level land surface temperature (Landsat 8/9 Collection 2 Level-2 ST, or MODIS LST). Then add a `heat.lst` feature in `features.py` and an indicator in `scoring.json`. The registry entry `heat` already exists with `available=False`.

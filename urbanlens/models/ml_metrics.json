@@ -1,0 +1,229 @@
+{
+  "n_cells": 714,
+  "n_features": 49,
+  "feature_names": [
+    "nearest.Metro",
+    "nearest.Bus stops",
+    "nearest.Rail stations",
+    "nearest.Healthcare",
+    "nearest.Education",
+    "nearest.Parks & play",
+    "nearest.Groceries",
+    "nearest.Shopping",
+    "nearest.Employment hubs",
+    "nearest.Waste and sewage",
+    "nearest.Water bodies",
+    "n1000.Metro",
+    "n1000.Bus stops",
+    "n1000.Healthcare",
+    "n1000.Education",
+    "n1000.Parks & play",
+    "n1000.Food & drink",
+    "n1000.Shopping",
+    "n1000.Employment hubs",
+    "n500.Food & drink",
+    "n500.Groceries",
+    "pois.n300",
+    "pois.n500",
+    "flood.exposure",
+    "flood.flood_prone_exposure",
+    "flood.waterlogging_exposure",
+    "flood.n500",
+    "drain.buffer_class",
+    "drain.primary_m",
+    "drain.secondary_m",
+    "water.line_m",
+    "air.aqi",
+    "air.station_m",
+    "cell.pop_density",
+    "pop.r1000",
+    "workers.r1000",
+    "households.r1000",
+    "pop.literacy",
+    "score.residential",
+    "score.residential_adjusted",
+    "score.commercial",
+    "score.healthcare",
+    "score.education",
+    "score.transport",
+    "score.environment",
+    "score.business_density",
+    "score.infrastructure",
+    "flood_records",
+    "risk.flood_level"
+  ],
+  "clustering_method": "PCA(n_components=3) + KMeans",
+  "pca_variance_explained": 0.5263,
+  "n_clusters": 4,
+  "k_silhouette_scores": {
+    "3": 0.3489,
+    "4": 0.355,
+    "5": 0.3274,
+    "6": 0.3408
+  },
+  "silhouette_score": 0.355,
+  "outlier_count": 36,
+  "outlier_rate": 0.0504,
+  "clusters": [
+    {
+      "id": 0,
+      "label": "Peripheral Developing Fringe",
+      "count": 229,
+      "centroid_averages": {
+        "residential_adjusted": 5.71,
+        "commercial": 3.11,
+        "transport": 2.86,
+        "environment": 4.84,
+        "flood_exposure": 0.37,
+        "air_aqi": 92.82,
+        "pop_density": 5145.57,
+        "pois_n500": 2.95,
+        "nearest_metro_m": 4244.53,
+        "water_line_m": 959.15
+      }
+    },
+    {
+      "id": 1,
+      "label": "Transit-Rich Commercial Core",
+      "count": 83,
+      "centroid_averages": {
+        "residential_adjusted": 8.37,
+        "commercial": 7.87,
+        "transport": 7.73,
+        "environment": 7.98,
+        "flood_exposure": 1.67,
+        "air_aqi": 104.88,
+        "pop_density": 17295.55,
+        "pois_n500": 81.12,
+        "nearest_metro_m": 1571.18,
+        "water_line_m": 201.98
+      }
+    },
+    {
+      "id": 2,
+      "label": "Green Established Residential",
+      "count": 270,
+      "centroid_averages": {
+        "residential_adjusted": 7.42,
+        "commercial": 4.67,
+        "transport": 4.87,
+        "environment": 7.04,
+        "flood_exposure": 0.86,
+        "air_aqi": 88.34,
+        "pop_density": 7671.94,
+        "pois_n500": 15.14,
+        "nearest_metro_m": 2957.96,
+        "water_line_m": 388.24
+      }
+    },
+    {
+      "id": 3,
+      "label": "Flood-Prone Dense Urban Belt",
+      "count": 132,
+      "centroid_averages": {
+        "residential_adjusted": 6.91,
+        "commercial": 6.29,
+        "transport": 6.82,
+        "environment": 7.06,
+        "flood_exposure": 2.98,
+        "air_aqi": 100.25,
+        "pop_density": 28828.03,
+        "pois_n500": 21.65,
+        "nearest_metro_m": 1774.12,
+        "water_line_m": 316.88
+      }
+    }
+  ],
+  "top_outliers": [
+    {
+      "cell_id": "782_1435",
+      "ward": "Ashokanagar",
+      "corporation": "Central",
+      "lat": 12.972171,
+      "lon": 77.603993,
+      "anomaly_score": 0.1303,
+      "reason": "high food & drink within 500 m (+13.0\u03c3); high business density (+10.4\u03c3); high shopping within 1 km (+9.3\u03c3)"
+    },
+    {
+      "cell_id": "787_1435",
+      "ward": "Indiranagar",
+      "corporation": "Central",
+      "lat": 12.971706,
+      "lon": 77.650047,
+      "anomaly_score": 0.1018,
+      "reason": "high groceries within 500 m (+5.8\u03c3); high business density (+5.1\u03c3); high POIs within 500 m (+4.8\u03c3)"
+    },
+    {
+      "cell_id": "786_1435",
+      "ward": "Jogpalya",
+      "corporation": "Central",
+      "lat": 12.971799,
+      "lon": 77.640836,
+      "anomaly_score": 0.0895,
+      "reason": "high food & drink within 1 km (+7.7\u03c3); high healthcare within 1 km (+5.8\u03c3); high food & drink within 500 m (+5.5\u03c3)"
+    },
+    {
+      "cell_id": "784_1431",
+      "ward": "A Adugodi",
+      "corporation": "South",
+      "lat": 12.935853,
+      "lon": 77.622036,
+      "anomaly_score": 0.0891,
+      "reason": "high food & drink within 1 km (+6.1\u03c3); high POIs within 300 m (+5.9\u03c3); high food & drink within 500 m (+5.9\u03c3)"
+    },
+    {
+      "cell_id": "777_1435",
+      "ward": "Bhuvaneshwari Nagar",
+      "corporation": "Central",
+      "lat": 12.972628,
+      "lon": 77.557937,
+      "anomaly_score": 0.0862,
+      "reason": "high flood exposure index (+5.3\u03c3); high flood records count (+5.2\u03c3); high population density (+5.1\u03c3)"
+    },
+    {
+      "cell_id": "778_1435",
+      "ward": "Cottonpete",
+      "corporation": "Central",
+      "lat": 12.972537,
+      "lon": 77.567148,
+      "anomaly_score": 0.0777,
+      "reason": "high flood exposure index (+5.2\u03c3); high flood-prone exposure (+5.1\u03c3); high nearby flood points (500 m) (+4.1\u03c3)"
+    },
+    {
+      "cell_id": "786_1436",
+      "ward": "Indiranagar",
+      "corporation": "Central",
+      "lat": 12.980833,
+      "lon": 77.640931,
+      "anomaly_score": 0.077,
+      "reason": "high POIs within 300 m (+10.2\u03c3); high POIs within 500 m (+7.8\u03c3); high business density (+7.7\u03c3)"
+    },
+    {
+      "cell_id": "783_1431",
+      "ward": "Kormangala West",
+      "corporation": "South",
+      "lat": 12.935945,
+      "lon": 77.612827,
+      "anomaly_score": 0.0757,
+      "reason": "high food & drink within 500 m (+7.2\u03c3); high business density (+6.1\u03c3); high POIs within 300 m (+5.3\u03c3)"
+    },
+    {
+      "cell_id": "776_1438",
+      "ward": "Nagapura",
+      "corporation": "West",
+      "lat": 12.99982,
+      "lon": 77.549002,
+      "anomaly_score": 0.069,
+      "reason": "high POIs within 300 m (+5.3\u03c3); high POIs within 500 m (+4.5\u03c3); high business density (+4.5\u03c3)"
+    },
+    {
+      "cell_id": "776_1434",
+      "ward": "Old Guddadahalli",
+      "corporation": "Central",
+      "lat": 12.963685,
+      "lon": 77.548634,
+      "anomaly_score": 0.062,
+      "reason": "high population density (+5.6\u03c3); high flood-prone exposure (+5.0\u03c3); high 1 km population (+5.0\u03c3)"
+    }
+  ]
+}

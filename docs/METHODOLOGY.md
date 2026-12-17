@@ -129,8 +129,41 @@ Network isochrones come from a Valhalla `/isochrone` service (`URBANLENS_VALHALL
 
 Rule-based intent and entity parsing calls the analytical engines and builds a `facts` object. Without a configured model, the answer is a deterministic template from those facts. With a model (`URBANLENS_AI_PROVIDER`, `URBANLENS_AI_API_KEY`, `URBANLENS_AI_MODEL`), the model may only rephrase the facts. Every number in its reply must appear in the facts, or the template answer is returned instead. API keys come only from environment variables.
 
-## 13. Validation
+## 13. Unsupervised ML Intelligence Layer
 
-`tests/test_intelligence.py` checks the method against hand-computed cases. Examples: an ideal feature set scores exactly 10.0; one flood exposure of 2.8 gives a flood parameter of 0.75·10/e + 2.5 and an overall 9.1. Other tests confirm that missing parameters renormalise rather than score zero, a Very High flood level caps 9.4 to 4.0, and combined flood scenarios cap at 85%. They also check UTM against pyproj, that grid cell score equals the point score, that site results are ranked and 2 km apart, the catchment fallback labelling, and that the AI guard rejects invented numbers.
+Alongside the deterministic weighted scoring model above, UrbanLens includes a reproducible unsupervised machine-learning layer (`urbanlens/ml.py`, trained by `scripts/train_ml.py`) over all **714 Bengaluru 1 km grid cells**. It provides exploratory spatial pattern discovery without altering any RSS/CSS scores or weights.
 
-Run `python -m unittest discover -s tests -v`.
+### Why ML is kept separate from raw missing-data scoring
+
+In `scoring.py`, missing indicators (`None`) are never converted to zero or filled in—they are excluded and remaining weights are renormalised so missing coverage visibly reduces confidence rather than inventing numbers. By contrast, unsupervised algorithms (`KMeans`, `IsolationForest`, `NearestNeighbors`) require a complete numeric matrix. Missing values (`None` → `NaN`) are therefore imputed **strictly inside a scikit-learn `Pipeline`** (`SimpleImputer(strategy="median")` followed by `StandardScaler()`) on a copy of 49 non-redundant grid indicators (nearest facility distances, 500 m / 1 km counts, POIs, flood/drain/water exposure, AQI, population demographics, and suitability/risk outputs), leaving core scoring untouched.
+
+### Models and training metrics (`urbanlens/models/ml_metrics.json`)
+
+1. **Urban Archetype Clustering (`PCA(n_components=3)` + `KMeans`)**:
+   Reduces the 49 standardized indicators to 3 principal components (`pca_variance_explained = 0.5263`) to eliminate multi-radius collinearity, then evaluates `KMeans(n_init="auto", random_state=42)` over `k ∈ {3, 4, 5, 6}`:
+   - `k = 3`: silhouette `0.3489`
+   - `k = 4`: silhouette **`0.355`** (selected)
+   - `k = 5`: silhouette `0.3274`
+   - `k = 6`: silhouette `0.3408`
+
+   Clusters are automatically labeled from their centroid feature averages:
+   - **Peripheral Developing Fringe** (`229` cells): lower commercial/transport access, farthest from metro/water lines, lowest flood exposure (`0.37`).
+   - **Transit-Rich Commercial Core** (`83` cells): highest commercial (`7.87`), transport (`7.73`), and POI concentration (`81.12` POIs within 500 m).
+   - **Green Established Residential** (`270` cells): strong residential suitability (`7.42`) and environmental quality (`7.04`), lowest mean AQI (`88.34`).
+   - **Flood-Prone Dense Urban Belt** (`132` cells): highest population density (`28,828 /km²`) and highest flood exposure index (`2.98`).
+
+2. **Infrastructure & Hazard Outlier Detection (`IsolationForest(contamination=0.05, random_state=42)`)**:
+   Operates on the full 49 standardized indicators and flags **36 cells** (`5.04%` outlier rate) with extreme commercial concentration (e.g., Ashokanagar, Indiranagar) or acute flood and population-density stress (e.g., Bhuvaneshwari Nagar, Cottonpete, Old Guddadahalli), reporting `-decision_function` as `anomaly_score` and the largest standardized feature deviations (`σ`) as human-readable reasons.
+
+3. **Similar Bengaluru Areas (`NearestNeighbors(n_neighbors=6, metric="cosine")`)**:
+   Matches each grid cell (or arbitrary `(lat, lon)` snapped to its nearest centroid) against the full 49-feature scaled space to return the top 5 most similar non-self grid cells ranked descending by cosine similarity.
+
+The trained bundle (`urbanlens/models/ml_bundle.joblib`) and metrics summary (`urbanlens/models/ml_metrics.json`) can be regenerated via `python scripts/train_ml.py` and are exposed read-only at `/api/ml/summary`, `/api/ml/cell/{cell_id}`, and `/api/ml/point`.
+
+## 14. Validation
+
+`tests/test_intelligence.py` checks the scoring method against hand-computed cases (32 existing tests across `test_app.py` and `test_intelligence.py`). Examples: an ideal feature set scores exactly 10.0; one flood exposure of 2.8 gives a flood parameter of 0.75·10/e + 2.5 and an overall 9.1. Other tests confirm that missing parameters renormalise rather than score zero, a Very High flood level caps 9.4 to 4.0, and combined flood scenarios cap at 85%. They also check UTM against pyproj, that grid cell score equals the point score, that site results are ranked and 2 km apart, the catchment fallback labelling, and that the AI guard rejects invented numbers.
+
+`tests/test_ml.py` adds 6 tests verifying lazy auto-training when the model bundle is missing, cluster assignments and silhouette score bounds, ~5% `IsolationForest` outlier flagging and descending anomaly scores, self-excluded cosine-similarity rankings, nearest-cell point snapping, and all three `/api/ml/*` FastAPI endpoints.
+
+Run `python -m unittest discover -s tests -v` (38 tests total).
