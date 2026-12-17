@@ -21,7 +21,7 @@ UrbanLens is a local-first urban spatial decision intelligence system combining 
 
 2. **`EPSG:32643` Projection & Feature Extraction (`urbanlens/geo.py`, `urbanlens/features.py`, `urbanlens/grid.py`, `urbanlens/population.py`)**
    - Every WGS 84 coordinate is projected into `EPSG:32643` using a zero-dependency Karney (2011) 3rd-order Krüger series implementation (`to_utm` / `from_utm`).
-   - `point_features(lat, lon, live)` extracts up to **168 raw feature keys** per location across multi-radius POI counts (`300`, `500`, `1,000`, `1,500` m), nearest-facility distances (up to `8,000` m), flood distance-decay exposure, storm-drain buffer classes, BWSSB pipeline distances, Copernicus GLO-30 terrain metrics, nearest AQI station readings (within `8,000` m), areal-weighted Copernicus GHS-POP 2025 catches, Census 2011 literacy/worker ratios, and matched-footprint `2011 → 2025` population growth rates.
+   - `point_features(lat, lon, live)` extracts **165 raw feature keys** per location (augmented to **168** on 1 km grid cells with square-footprint `cell.*` metrics) across multi-radius POI counts (`300`, `500`, `1,000`, `1,500` m), nearest-facility distances (up to `8,000` m), flood distance-decay exposure, storm-drain buffer classes, BWSSB pipeline distances, Copernicus GLO-30 terrain metrics, nearest AQI station readings (within `8,000` m), areal-weighted Copernicus GHS-POP 2025 catches, Census 2011 literacy/worker ratios, and matched-footprint `2011 → 2025` population growth rates.
    - `grid.cells()` tessellates GBA ward boundaries into **714** aligned `1,000 m × 1,000 m` UTM cells (`i ∈ [767, 800]`, `j ∈ [1420, 1453]`), computing centroid point features plus exact square-cell population and growth statistics, cached in `data/grid-1000-<sha256_12>.json.gz`.
 
 3. **Dual Analytical Engines: Deterministic Core + Isolated ML Layer**
@@ -166,7 +166,7 @@ Every point `(lat, lon)` evaluated through `urbanlens/features.py` produces a di
 5. **Areal-Weighted Population & Matched-Footprint Growth (`2011 → 2025`):**
    - **2025 Gridded Catchment (`pop.r500`, `pop.r1000`, `pop.r1500`, `pop.coverage`, `cell.population`, `cell.pop_density`):** `ghs_population_in()` reads the 618 × 690 Copernicus GHS-POP 2025 100 m array (`dlon = 0.0008256165°`, `dlat = -0.0008256165°`). Interior pixels (`80.0 m` inside the circle/square boundary) are summed directly; boundary pixels are projected to UTM rectangles and clipped via `overlap_area / px_area`. Values are retained only if covered area share $\ge 0.50$ (`min_population_coverage = 0.5`), scaled by `1 / share` for circle catchments, and paired with GBA ward density `pop.density` from `ghs_pop_2025_wards.json.gz`.
    - **Census 2011 Ratios & Baseline (`pop.literacy`, `workers.r1000`, `households.r1000`, `pop.c11_coverage`):** `population_in()` clips 198 BBMP ward polygons against the 32-vertex UTM circle (or 1 km square) via `overlap_area`. Where 2011 coverage $\ge 50\%$, `workers.r1000 = round(pop_2025_est * (tot_2011_workers / tot_2011_pop))` and `households.r1000 = round(pop_2025_est * (tot_2011_households / tot_2011_pop))`. Where 2011 lacks coverage (outer GBA wards), demographic/literacy fields return `None`.
-   - **Matched Spatial Footprint Growth (`pop.growth_2011_2025`, `pop.growth_cagr_2011_2025`, `cell.growth_2011_2025`):** Computed strictly when 2011 BBMP polygon coverage $\ge 50\%$ (**697 of 714** grid cells). When `share_2011 < 0.999`, `ghs_population_in(..., census_only=True)` restricts 2025 pixel summation solely to pixels inside the 198-ward BBMP 2011 mask, preventing boundary-mismatch bias between 198 BBMP wards (`711.59 km²`) and 369 GBA wards (`717.19 km²`):
+   - **Matched Spatial Footprint Growth (`pop.growth_2011_2025`, `pop.growth_cagr_2011_2025`, `cell.growth_2011_2025`):** Computed strictly when 2011 BBMP polygon coverage $\ge 50\%$ (**697 of 714** grid-cell centroids for 1 km circles; **703 of 714** for 1 km × 1 km grid squares). When `share_2011 < 0.999`, `ghs_population_in(..., census_only=True)` restricts 2025 pixel summation solely to pixels inside the 198-ward BBMP 2011 mask, preventing boundary-mismatch bias between 198 BBMP wards (`711.59 km²`) and 369 GBA wards (`717.19 km²`):
      $$\Delta_{\%} = \frac{P_{2025} - P_{2011}}{P_{2011}} \times 100, \qquad \text{CAGR}_{\%/\text{yr}} = \left[\left(\frac{P_{2025}}{P_{2011}}\right)^{1 / (2025 - 2011)} - 1\right] \times 100$$
      City-wide aggregates compare `8,443,675` (Census 2011, 198 BBMP wards) against `13,405,121` (GHS-POP 2025, 369 GBA wards): `+4,961,446` (`+58.76%`, CAGR `+3.36%/yr` over 14 years).
 
@@ -316,7 +316,7 @@ All five ML models are trained reproducibly over the **714 Bengaluru 1 km grid c
 
 ### 6.1 Preprocessing & Strict Separation from Deterministic Scoring
 
-- **Feature Matrix ($714 \times 49$):** The unsupervised pipeline ingests **49 features**: 39 raw spatial/demographic/environmental indicators (`nearest.{Metro, Bus stops, Rail stations, Healthcare, Education, Parks & play, Groceries, Shopping, Employment hubs, Waste and sewage, Water bodies}`, `n1000.{Metro, Bus stops, Healthcare, Education, Parks & play, Food & drink, Shopping, Employment hubs}`, `n500.{Food & drink, Groceries}`, `pois.n300`, `pois.n500`, `flood.exposure`, `flood.flood_prone_exposure`, `flood.waterlogging_exposure`, `flood.n500`, `drain.buffer_class`, `drain.primary_m`, `drain.secondary_m`, `water.line_m`, `air.aqi`, `air.station_m`, `cell.pop_density`, `pop.r1000`, `workers.r1000`, `households.r1000`, `pop.literacy`), 9 deterministic scores (`score.{residential, residential_adjusted, commercial, healthcare, education, transport, environment, business_density, infrastructure}`), plus `flood_records` and ordinal `risk.flood_level`.
+- **Feature Matrix ($714 \times 49$):** The unsupervised pipeline ingests **49 features**: 38 raw spatial/demographic/environmental indicators (`nearest.{Metro, Bus stops, Rail stations, Healthcare, Education, Parks & play, Groceries, Shopping, Employment hubs, Waste and sewage, Water bodies}`, `n1000.{Metro, Bus stops, Healthcare, Education, Parks & play, Food & drink, Shopping, Employment hubs}`, `n500.{Food & drink, Groceries}`, `pois.n300`, `pois.n500`, `flood.exposure`, `flood.flood_prone_exposure`, `flood.waterlogging_exposure`, `flood.n500`, `drain.buffer_class`, `drain.primary_m`, `drain.secondary_m`, `water.line_m`, `air.aqi`, `air.station_m`, `cell.pop_density`, `pop.r1000`, `workers.r1000`, `households.r1000`, `pop.literacy`), 9 deterministic scores (`score.{residential, residential_adjusted, commercial, healthcare, education, transport, environment, business_density, infrastructure}`), plus `flood_records` and ordinal `risk.flood_level`.
 - **Pipeline:** `Pipeline([("imputer", SimpleImputer(strategy="median")), ("scaler", StandardScaler())])`. Median imputation is confined strictly inside the ML pipeline so deterministic `scoring.py` remains untouched (`None` is never imputed in RSS/CSS).
 
 ### 6.2 Unsupervised Models (3)
@@ -416,7 +416,7 @@ All runtime and build versions verified directly against `.venv`, `node`, `npm`,
 | **Backend / API** | `fastapi` | `0.168.1` | `>=0.115,<1` | REST API framework & OpenAPI schema |
 | **Backend / API** | `uvicorn` | `0.58.0` | `>=0.32,<1` | ASGI server |
 | **Backend / API** | `starlette` | `1.10.0` | (via `fastapi`) | ASGI routing, responses & `TestClient` |
-| **Backend / API** | `pydantic` | `2.14.4` | (via `fastapi`) | Request validation & bounds checking |
+| **Backend / API** | `pydantic` | `2.14.4` | `>=2.0,<3` | Request validation & bounds checking |
 | **Backend / API** | `httpx` | `0.29.0` | `>=0.28,<1` | Async/sync HTTP client (Overpass, Nominatim, Valhalla, LLMs) |
 | **Backend / API** | `cryptography` | `50.0.2` | `>=44,<51` | Salted `Scrypt` password derivation |
 | **Database** | `sqlalchemy` | `2.1.10` | `>=2.0,<3` | Core SQL abstraction & schema DDL |
@@ -431,7 +431,7 @@ All runtime and build versions verified directly against `.venv`, `node`, `npm`,
 | **ML & Scientific** | `scipy` | `1.18.1` | (ML dependency) | Numerical backend for `scikit-learn`/`shap` |
 | **ML & Scientific** | `joblib` | `1.6.0` | `>=1.4,<2` | Compressed model bundle serialization |
 | **GIS / Raster** | `rasterio` | `1.5.2` | `>=1.4,<2` | Windowed GeoTIFF reading (`GHS-POP`, `GLO-30`) |
-| **GIS / Raster** | `pillow` | `13.0.0` | (GeoTIFF fallback/testing) | Fallback GeoTIFF tag reader & test fixture writer |
+| **GIS / Raster** | `pillow` | `13.0.0` | `>=10.0,<14` | Fallback GeoTIFF tag reader & test fixture writer |
 | **GIS / Projection** | `urbanlens/geo.py` | Built-in | — | Karney (2011) `EPSG:32643` projection (`pyproj` not required in runtime `.venv`) |
 | **PDF / Fonts** | `reportlab` | `4.5.1` | `>=4.2,<5` | A4 PDF report generation |
 | **PDF / Fonts** | `NotoSansKannada.ttf` | Bundled (`OFL.txt`) | — | Kannada Unicode glyph rendering in buyer PDFs |
