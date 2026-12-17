@@ -3,20 +3,40 @@
 A feature value of ``None`` means the data needed is unavailable at that point
 (outside dataset coverage, or a live-only OSM tag without a snapshot). It is
 never silently replaced by zero. Scoring treats ``None`` as missing.
+
+Population & demographic indicators:
+- Uses **Copernicus GHS-POP 2025 (100 m, R2023A)** for ``pop.r500``,
+  ``pop.r1000``, ``pop.r1500``, ``pop.density``, and ``cell.pop_density`` across
+  all 369 GBA wards and 714 grid cells (falling back to ``census2011`` if the
+  2025 artifact is unavailable).
+- Retains **Census 2011** strictly for ``pop.literacy`` and scales
+  ``workers.r1000`` (and ``households.r1000``) by the 2011 Census
+  worker-participation (and household) ratio in that 1 km circle where Census
+  2011 covers >= 50% of the circle, returning ``None`` where 2011 lacks coverage.
+- Computes ``pop.growth_2011_2025`` (%) and ``pop.growth_cagr_2011_2025`` (%/yr)
+  strictly on **matched spatial footprints** (areal-weighted 2011 vs 2025
+  inside the same 1 km circle / cell — never comparing mismatched 198 BBMP vs
+  369 GBA ward totals).
 """
 from __future__ import annotations
 
+import gzip
+import json
 import math
 from functools import lru_cache
+from pathlib import Path
 
-from . import public_data
+import numpy as np
+
+from . import population, public_data
 from .config import CONFIG
-from .geo import (PointIndex, circle, overlap_area, point_in_polygon, ring_area,
-                  segment_distance, to_utm)
+from .geo import (PointIndex, circle, from_utm, overlap_area, point_in_polygon,
+                  ring_area, segment_distance, to_utm)
 
 RADII = CONFIG["radii"]["counts"]
 NEAREST_LIMIT = CONFIG["radii"]["nearest_limit"]
 RISK = CONFIG["risk"]
+ELEVATION_PATH = Path(__file__).with_name("public") / "elevation.json.gz"
 
 BUNDLED = ["Healthcare", "Education", "Parks & play", "Groceries", "Shopping", "Food & drink",
            "Banks & ATMs", "Police", "Fire services", "Metro", "Bus stops", "Public facilities",
@@ -106,6 +126,74 @@ def gba_wards():
     return out
 
 
+@lru_cache(maxsize=1)
+def ghs_wards_by_id() -> dict[str, dict]:
+    """Return Copernicus GHS-POP 2025 GBA ward aggregates keyed by ``area_id``."""
+    return {w["area_id"]: w for w in population.load_ghs_wards() if w.get("area_id")}
+
+
+@lru_cache(maxsize=1)
+def ghs_raster() -> dict | None:
+    """Prepare numpy raster structures for fast areal-weighted GHS-POP 2025 lookups."""
+    raw = population.load_ghs_grid()
+    if not raw:
+        return None
+    vals = np.asarray(raw["values"], dtype=np.float64)
+    rows, cols = vals.shape
+    origin_lon = float(raw["origin_lon"])
+    origin_lat = float(raw["origin_lat"])
+    dlon = float(raw["dlon"])
+    dlat = float(raw["dlat"])
+    lon_edges = origin_lon + np.arange(cols + 1, dtype=np.float64) * dlon
+    lat_edges = origin_lat + np.arange(rows + 1, dtype=np.float64) * dlat
+    lat_centers = origin_lat + (np.arange(rows, dtype=np.float64) + 0.5) * dlat
+    lon_centers = origin_lon + (np.arange(cols, dtype=np.float64) + 0.5) * dlon
+    row_px_area = np.empty(rows, dtype=np.float64)
+    mid_lon0 = origin_lon + (cols // 2) * dlon
+    mid_lon1 = mid_lon0 + dlon
+    for r in range(rows):
+        p0 = to_utm(float(lat_edges[r + 1]), mid_lon0)
+        p1 = to_utm(float(lat_edges[r]), mid_lon1)
+        row_px_area[r] = abs(p1[0] - p0[0]) * abs(p1[1] - p0[1])
+    return {
+        "vals": vals,
+        "rows": rows,
+        "cols": cols,
+        "origin_lon": origin_lon,
+        "origin_lat": origin_lat,
+        "dlon": dlon,
+        "dlat": dlat,
+        "lon_edges": lon_edges,
+        "lat_edges": lat_edges,
+        "lat_centers": lat_centers,
+        "lon_centers": lon_centers,
+        "row_px_area": row_px_area,
+    }
+
+
+@lru_cache(maxsize=1)
+def elevation_by_cell() -> dict[str, dict]:
+    """Load precomputed 1 km cell terrain summary (Copernicus GLO-30 DEM) if present."""
+    if not ELEVATION_PATH.exists():
+        return {}
+    with gzip.open(ELEVATION_PATH, "rt", encoding="utf-8") as fh:
+        data = json.load(fh)
+    cells = data.get("cells") if isinstance(data, dict) else data
+    if isinstance(cells, dict):
+        return cells
+    if isinstance(cells, list):
+        return {c["id"]: c for c in cells if "id" in c}
+    return {}
+
+
+def clear_caches() -> None:
+    """Clear cached spatial layers and elevation/GHS-POP lookup tables."""
+    ghs_wards_by_id.cache_clear()
+    ghs_raster.cache_clear()
+    elevation_by_cell.cache_clear()
+    population.clear_epochs_cache()
+
+
 def in_gba(x, y):
     for w in gba_wards():
         x0, y0, x1, y1 = w["box"]
@@ -123,7 +211,7 @@ def census_ward_at(x, y):
 
 
 def population_in(shape, box):
-    """Areal-weighted population, workers, households and literate persons in a convex shape."""
+    """Areal-weighted Census 2011 population, workers, households and literate persons in a convex shape."""
     tot = dict(population=0.0, workers=0.0, households=0.0, literate=0.0)
     covered = 0.0
     bx0, by0, bx1, by1 = box
@@ -138,6 +226,104 @@ def population_in(shape, box):
         share = ov / w["area_m2"]
         for k in tot:
             tot[k] += w[k] * share
+    return tot, covered
+
+
+def ghs_population_in(shape, box, census_only: bool = False) -> tuple[float | None, float]:
+    """Areal-weighted GHS-POP 2025 population and covered area (m²) inside a convex UTM shape.
+
+    Returns ``(None, 0.0)`` when the GHS-POP 2025 raster artifact is absent.
+    When ``census_only=True``, restricts summation strictly to pixels falling
+    inside the 198-ward Census 2011 BBMP boundary so inter-epoch growth rates
+    compare identical spatial footprints.
+    """
+    rast = ghs_raster()
+    if rast is None:
+        return None, 0.0
+
+    bx0, by0, bx1, by1 = box
+    corners = [from_utm(bx0, by0), from_utm(bx1, by0), from_utm(bx1, by1), from_utm(bx0, by1)]
+    min_lat = min(c[0] for c in corners)
+    max_lat = max(c[0] for c in corners)
+    min_lon = min(c[1] for c in corners)
+    max_lon = max(c[1] for c in corners)
+
+    origin_lat = rast["origin_lat"]
+    origin_lon = rast["origin_lon"]
+    dlat = rast["dlat"]  # negative
+    dlon = rast["dlon"]  # positive
+    rows, cols = rast["rows"], rast["cols"]
+
+    r0 = max(0, int(math.floor((origin_lat - max_lat) / (-dlat))) - 1)
+    r1 = min(rows, int(math.ceil((origin_lat - min_lat) / (-dlat))) + 1)
+    c0 = max(0, int(math.floor((min_lon - origin_lon) / dlon)) - 1)
+    c1 = min(cols, int(math.ceil((max_lon - origin_lon) / dlon)) + 1)
+    if r0 >= r1 or c0 >= c1:
+        return 0.0, 0.0
+
+    vals = rast["vals"]
+    lat_edges = rast["lat_edges"]
+    lon_edges = rast["lon_edges"]
+    lat_c = rast["lat_centers"][r0:r1]
+    lon_c = rast["lon_centers"][c0:c1]
+    sub = vals[r0:r1, c0:c1]
+
+    # Classify pixels quickly into interior vs boundary using center geometry
+    cx, cy = (bx0 + bx1) / 2.0, (by0 + by1) / 2.0
+    center_lat, center_lon = from_utm(cx, cy)
+    dy_m = (lat_c[:, None] - center_lat) * 110600.0
+    dx_m = (lon_c[None, :] - center_lon) * (111320.0 * math.cos(math.radians(center_lat)))
+    margin = 80.0
+    is_rect = len(shape) == 4 and abs((bx1 - bx0) - (by1 - by0)) < 1.0 and abs(shape[0][0] - bx0) < 1.0
+    if is_rect:
+        half_w = (bx1 - bx0) / 2.0
+        half_h = (by1 - by0) / 2.0
+        interior = (np.abs(dx_m) <= half_w - margin) & (np.abs(dy_m) <= half_h - margin)
+        outside = (np.abs(dx_m) >= half_w + margin) | (np.abs(dy_m) >= half_h + margin)
+    elif len(shape) >= 16:
+        radius = (bx1 - bx0) / 2.0
+        dist = np.hypot(dx_m, dy_m)
+        interior = dist <= (radius - margin)
+        outside = dist >= (radius + margin)
+    else:
+        interior = np.zeros_like(sub, dtype=bool)
+        outside = np.zeros_like(sub, dtype=bool)
+
+    tot = 0.0
+    covered = 0.0
+
+    if not census_only and interior.any():
+        tot += float(sub[interior].sum())
+        row_counts = interior.sum(axis=1)
+        covered += float((row_counts * rast["row_px_area"][r0:r1]).sum())
+        check_mask = (~interior) & (~outside)
+    elif census_only:
+        check_mask = ~outside
+    else:
+        check_mask = (~interior) & (~outside)
+
+    bi, bj = np.where(check_mask)
+    for k in range(len(bi)):
+        ri = r0 + int(bi[k])
+        ci = c0 + int(bj[k])
+        la_s, la_n = float(lat_edges[ri + 1]), float(lat_edges[ri])
+        lo_w, lo_e = float(lon_edges[ci]), float(lon_edges[ci + 1])
+        if census_only:
+            px, py = to_utm(0.5 * (la_s + la_n), 0.5 * (lo_w + lo_e))
+            if census_ward_at(px, py) is None:
+                continue
+            if interior[int(bi[k]), int(bj[k])]:
+                tot += float(vals[ri, ci])
+                covered += float(rast["row_px_area"][ri])
+                continue
+        px_poly = [to_utm(la_s, lo_w), to_utm(la_s, lo_e), to_utm(la_n, lo_e), to_utm(la_n, lo_w)]
+        px_area = ring_area(px_poly)
+        ov = overlap_area([px_poly], shape)
+        if ov > 0 and px_area > 0:
+            frac = min(1.0, ov / px_area)
+            tot += float(vals[ri, ci]) * frac
+            covered += ov
+
     return tot, covered
 
 
@@ -243,6 +429,21 @@ def point_features(lat: float, lon: float, live: dict | None = None) -> tuple[di
                   "flood.nearest_m", "drain.primary_m", "drain.secondary_m", "drain.buffer_class", "water.line_m"):
             f[k] = None
 
+    # terrain & elevation (Copernicus GLO-30 DEM, 1 km grid summary)
+    cell_m = int(CONFIG["grid"]["cell_m"])
+    cell_id = f"{int(x // cell_m)}_{int(y // cell_m)}"
+    elev_rec = elevation_by_cell().get(cell_id)
+    if elev_rec:
+        f["elevation_m"] = elev_rec.get("elevation_m")
+        f["elevation_min_m"] = elev_rec.get("elevation_min_m")
+        f["slope_deg"] = elev_rec.get("slope_deg")
+        f["relative_elevation_m"] = elev_rec.get("relative_elevation_m")
+    else:
+        f["elevation_m"] = None
+        f["elevation_min_m"] = None
+        f["slope_deg"] = None
+        f["relative_elevation_m"] = None
+
     # air quality: nearest station within 8 km
     stations = sorted((dict(s, metres=public_data.distance(lat, lon, s["lat"], s["lon"]))
                        for s in public_data.air_stations()), key=lambda s: s["metres"])
@@ -254,29 +455,102 @@ def point_features(lat: float, lon: float, live: dict | None = None) -> tuple[di
     else:
         f["air.aqi"] = f["air.station_m"] = None
 
-    # population (Census 2011, areal weighting)
+    # population: Copernicus GHS-POP 2025 primary for density & catchments (fallback to Census 2011);
+    # Census 2011 strictly retained for literacy & worker-participation ratio where coverage >= 50%.
     min_cov = CONFIG["grid"]["min_population_coverage"]
     cw = census_ward_at(x, y)
+    ghs_wards = ghs_wards_by_id()
+    has_ghs = ghs_raster() is not None
+
     if cw:
-        f["pop.density"] = round(cw["population"] / (cw["area_m2"] / 1e6), 1)
         f["pop.literacy"] = round(100 * cw["literate"] / cw["population"], 1) if cw["population"] else None
         ev["census_ward"] = dict(ward_no=cw["ward_no"], name=cw["name"], population=cw["population"])
     else:
-        f["pop.density"] = f["pop.literacy"] = None
+        f["pop.literacy"] = None
+
+    if has_ghs and gba and gba["id"] in ghs_wards and ghs_wards[gba["id"]].get("density_per_km2") is not None:
+        f["pop.density"] = float(ghs_wards[gba["id"]]["density_per_km2"])
+    elif not has_ghs and cw:
+        f["pop.density"] = round(cw["population"] / (cw["area_m2"] / 1e6), 1)
+    else:
+        f["pop.density"] = round(cw["population"] / (cw["area_m2"] / 1e6), 1) if (not has_ghs and cw) else None
+
     pop_ev = {}
-    for r in (500, 1000):
+    f["pop.growth_2011_2025"] = None
+    f["pop.growth_cagr_2011_2025"] = None
+
+    for r in (500, 1000, 1500):
         shape = circle(x, y, r, 32)
-        tot, covered = population_in(shape, (x - r, y - r, x + r, y + r))
-        share = covered / ring_area(shape)
-        pop_ev[r] = dict(coverage=round(share, 3), **{k: round(v) for k, v in tot.items()})
-        ok = share >= min_cov
-        scale = 1 / share if ok and share > 0 else 0
-        f[f"pop.r{r}"] = round(tot["population"] * scale) if ok else None
-        if r == 1000:
-            f["workers.r1000"] = round(tot["workers"] * scale) if ok else None
-            f["households.r1000"] = round(tot["households"] * scale) if ok else None
-            f["pop.coverage"] = round(share, 3)
+        box = (x - r, y - r, x + r, y + r)
+        area_circle = ring_area(shape)
+        tot_2011, covered_2011 = population_in(shape, box)
+        share_2011 = min(1.0, covered_2011 / area_circle) if area_circle else 0.0
+        ok_2011 = share_2011 >= min_cov and tot_2011["population"] > 0
+        scale_2011 = (1.0 / share_2011) if (ok_2011 and share_2011 > 0) else 0.0
+        pop_2011_est = round(tot_2011["population"] * scale_2011) if ok_2011 else None
+
+        if has_ghs:
+            tot_2025, covered_2025 = ghs_population_in(shape, box, census_only=False)
+            share_2025 = min(1.0, covered_2025 / area_circle) if (area_circle and covered_2025) else 0.0
+            ok_2025 = tot_2025 is not None and share_2025 >= min_cov
+            scale_2025 = (1.0 / share_2025) if (ok_2025 and share_2025 > 0) else 0.0
+            pop_2025_est = round(tot_2025 * scale_2025) if ok_2025 else None
+
+            pop_ev[r] = dict(
+                source="ghs_pop_2025",
+                coverage=round(share_2025, 3),
+                coverage_2025=round(share_2025, 3),
+                coverage_2011=round(share_2011, 3),
+                population=round(tot_2025) if tot_2025 is not None else None,
+                population_2025=round(tot_2025) if tot_2025 is not None else None,
+                population_2011=round(tot_2011["population"]) if ok_2011 else None,
+                workers=round(pop_2025_est * (tot_2011["workers"] / tot_2011["population"])) if (ok_2025 and ok_2011 and pop_2025_est is not None) else None,
+                households=round(pop_2025_est * (tot_2011["households"] / tot_2011["population"])) if (ok_2025 and ok_2011 and pop_2025_est is not None) else None,
+                literate=round(tot_2011["literate"]) if ok_2011 else None,
+            )
+            f[f"pop.r{r}"] = pop_2025_est
+            if r == 1000:
+                f["pop.coverage"] = round(share_2025, 3)
+                f["pop.c11_coverage"] = round(share_2011, 3)
+                if ok_2025 and ok_2011 and pop_2025_est is not None:
+                    f["workers.r1000"] = round(pop_2025_est * (tot_2011["workers"] / tot_2011["population"]))
+                    f["households.r1000"] = round(pop_2025_est * (tot_2011["households"] / tot_2011["population"]))
+                    # Matched spatial footprint (exact intersection with Census 2011 polygons)
+                    if share_2011 >= 0.999:
+                        matched_2025 = tot_2025
+                    else:
+                        matched_2025, _ = ghs_population_in(shape, box, census_only=True)
+                    matched_2011 = round(tot_2011["population"])
+                    matched_2025_val = round(matched_2025) if matched_2025 is not None else None
+                    growth = population.compute_growth_rate(matched_2011, 2011, matched_2025_val, 2025)
+                    if growth:
+                        f["pop.growth_2011_2025"] = growth["percent_change"]
+                        f["pop.growth_cagr_2011_2025"] = growth["cagr_pct"]
+                        pop_ev[1000]["matched_footprint"] = {
+                            "area_km2": round(covered_2011 / 1e6, 3),
+                            "pop_2011": matched_2011,
+                            "pop_2025": matched_2025_val,
+                            "growth": growth,
+                        }
+                else:
+                    f["workers.r1000"] = None
+                    f["households.r1000"] = None
+        else:
+            pop_ev[r] = dict(
+                source="census2011",
+                coverage=round(share_2011, 3),
+                coverage_2011=round(share_2011, 3),
+                **{k: round(v) for k, v in tot_2011.items()},
+            )
+            f[f"pop.r{r}"] = pop_2011_est
+            if r == 1000:
+                f["workers.r1000"] = round(tot_2011["workers"] * scale_2011) if ok_2011 else None
+                f["households.r1000"] = round(tot_2011["households"] * scale_2011) if ok_2011 else None
+                f["pop.coverage"] = round(share_2011, 3)
+                f["pop.c11_coverage"] = round(share_2011, 3)
+
     ev["population"] = pop_ev
+    ev["population_provenance"] = population.point_population_provenance(ev["census_ward"], ev["ward"], pop_ev)
     return f, ev
 
 

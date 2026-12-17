@@ -183,9 +183,22 @@ class SpatialAndGrid(unittest.TestCase):
         self.assertAlmostEqual(geo.ring_area(c), math.pi * 100 ** 2, delta=10)
 
     def test_population_outside_census_is_unavailable(self):
-        f, _ = point_features(12.80, 77.45)
-        self.assertIsNone(f["pop.r1000"])
+        from urbanlens import features as feat_mod
+        # Outside BBMP 2011 & GBA boundaries: Census-derived fields remain unavailable,
+        # while GHS-POP 2025 covers the Bengaluru raster bbox; falling back to Census 2011 returns None.
+        f, ev = point_features(12.80, 77.45)
+        self.assertIsNone(f["workers.r1000"])
+        self.assertIsNone(f["pop.literacy"])
+        self.assertIsNone(f["pop.density"])
+        self.assertIsNone(f["pop.growth_2011_2025"])
         self.assertIsNone(f["flood.exposure"])
+        self.assertEqual(ev["population"][1000]["coverage_2011"], 0.0)
+        with patch.object(feat_mod, "ghs_raster", return_value=None), patch.object(feat_mod, "ghs_wards_by_id", return_value={}):
+            f_2011, _ = point_features(12.80, 77.45)
+            self.assertIsNone(f_2011["pop.r1000"])
+        # Outside the Bengaluru GHS-POP raster bounds entirely -> None
+        f_far, _ = point_features(12.50, 77.00)
+        self.assertIsNone(f_far["pop.r1000"])
         inside, ev = point_features(*MG_ROAD)
         self.assertGreater(inside["pop.r1000"], 0)
         self.assertEqual(ev["population"][1000]["coverage"], 1.0)

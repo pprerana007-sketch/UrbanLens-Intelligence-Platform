@@ -2,16 +2,17 @@
 from __future__ import annotations
 
 import logging
+import math
 import secrets
 from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
-from . import assistant, catchment, datasets, db, grid, intel, ml, reports, risk, scenarios, scoring
-from .assessment import assess_point
+from . import assistant, buyer, catchment, datasets, db, grid, intel, ml, population, public_data, reports, risk, routing, scenarios, scoring
+from .assessment import assess_point, water_infrastructure_status
 from .config import CONFIG
 from .features import point_features, snapshot_live
 
@@ -59,6 +60,49 @@ def csv_response(text, name):
 
 # ---------- configuration and overview ----------------------------------------------
 
+@router.get("/health", tags=["Health"])
+def health():
+    db_ok = False
+    db_err = None
+    applied_schema = None
+    try:
+        with db.engine.connect() as c:
+            c.execute(select(1))
+            applied_schema = c.scalar(
+                select(db.schema_version.c.version).order_by(db.schema_version.c.version.desc()).limit(1)
+            )
+            db_ok = True
+    except Exception as err:
+        db_err = type(err).__name__
+
+    ml_status = ml.get_health_status()
+    ds_list = datasets.describe()
+    available_ds = sum(1 for d in ds_list if d["available"])
+    unavailable_ds = sum(1 for d in ds_list if not d["available"])
+    status = "ok" if db_ok and ml_status["loaded"] else "degraded"
+    schema_ver = applied_schema or db.SCHEMA
+    return {
+        "status": status,
+        "service": "UrbanLens",
+        "database": {
+            "connected": db_ok,
+            "dialect": db.engine.dialect.name,
+            "schema_version": schema_ver,
+            "error": db_err,
+        },
+        "ml_bundle": ml_status,
+        "dataset_count": len(ds_list),
+        "datasets": {
+            "total": len(ds_list),
+            "available": available_ds,
+            "unavailable": unavailable_ds,
+        },
+        "schema_version": schema_ver,
+        "scoring_version": CONFIG["version"],
+        "checked_at": now(),
+    }
+
+
 @router.get("/config/scoring")
 def scoring_config():
     return dict(version=CONFIG["version"], bands=CONFIG["bands"], scale=CONFIG["scale"],
@@ -91,6 +135,7 @@ def overview():
                 best_opportunity_pharmacy=grid.best("opportunity", "pharmacy", 5),
                 assessments_run=n_assess, saved_locations=n_saved,
                 datasets=[dict(key=d["key"], name=d["name"], confidence=d["confidence"]["score"], updated=d["updated"],
+                               published=d.get("published"), status=d.get("status"), status_label=d.get("status_label"),
                                available=d["available"]) for d in datasets.describe()])
 
 
@@ -133,13 +178,66 @@ def risk_analysis(lat: float = Query(**LAT), lon: float = Query(**LON)):
     rk = risk.assess(f, ev)
     res = scoring.residential(f)
     return dict(risk=rk, residential=res["score"], risk_adjusted=risk.adjust(res["score"], rk),
+                water_infrastructure=water_infrastructure_status(f),
                 flood_records=ev["flood"][:40], air=ev["air"], ward=ev["ward"],
                 evidence_types=datasets.EVIDENCE_TYPES, caps=CONFIG["risk"]["score_caps"])
+
+
+@router.get("/due-diligence/checklist", tags=["Due Diligence"])
+def due_diligence_checklist(lat: float = Query(**LAT), lon: float = Query(**LON)):
+    ward = public_data.get_ward(lat, lon)
+    return buyer.parcel_due_diligence_checklist(lat, lon, ward=ward)
 
 
 @router.get("/catchment")
 def catchment_api(lat: float = Query(**LAT), lon: float = Query(**LON), kind: Kind = "residential"):
     return catchment.catchments(lat, lon, kind)
+
+
+# ---------- Road-Network Routing (Module C) ----------------------------------------
+
+@router.get("/routing/route", tags=["Routing"])
+def routing_route(
+    from_lat: float = Query(**LAT),
+    from_lon: float = Query(**LON),
+    to_lat: float = Query(**LAT),
+    to_lon: float = Query(**LON),
+    mode: Literal["walk", "drive", "bicycle"] = "walk",
+):
+    try:
+        return routing.route(from_lat, from_lon, to_lat, to_lon, mode=mode)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+
+
+@router.get("/routing/nearest-access", tags=["Routing"])
+def routing_nearest_access(
+    lat: float = Query(**LAT),
+    lon: float = Query(**LON),
+    mode: Literal["walk", "drive", "bicycle"] = "walk",
+    categories: str | None = Query(None, max_length=200),
+):
+    cats = [c.strip() for c in categories.split(",")] if categories else None
+    try:
+        return routing.nearest_access(lat, lon, mode=mode, categories=cats)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
+
+
+@router.get("/routing/isochrones", tags=["Routing"])
+def routing_isochrones(
+    lat: float = Query(**LAT),
+    lon: float = Query(**LON),
+    mode: Literal["walk", "drive", "bicycle"] = "walk",
+    minutes: str = Query("5,10,15,20,30", max_length=50),
+):
+    try:
+        parsed_minutes = [int(x.strip()) for x in minutes.split(",") if x.strip()]
+        if not parsed_minutes or any(not 1 <= m <= 60 for m in parsed_minutes):
+            raise ValueError("Minutes must be integers between 1 and 60.")
+        return routing.isochrones(lat, lon, mode=mode, minutes_list=parsed_minutes)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from err
 
 
 # ---------- opportunities, grid, recommendations ------------------------------
@@ -187,7 +285,7 @@ def grid_best(field: str = "residential_adjusted", category: str = "pharmacy", l
 @router.get("/grid-intelligence/report.pdf")
 def grid_pdf(name: str = "residential", category: str = "pharmacy"):
     lay = grid_layer(name, category)
-    field = grid.LAYER_FIELD[name] if name != "flood" else "residential_adjusted"
+    field = grid.LAYER_FIELD[name] if name not in ("flood", "flood_susceptibility") else "residential_adjusted"
     return pdf(reports.grid_pdf(lay, grid.best(field, category, 15), category), "UrbanLens-grid.pdf")
 
 
@@ -362,6 +460,32 @@ class Chat(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     context: dict | None = None
 
+    @field_validator("context")
+    @classmethod
+    def check_context(cls, ctx: dict | None):
+        if not ctx:
+            return ctx
+        has_lat = ctx.get("lat") is not None
+        has_lon = ctx.get("lon") is not None
+        if has_lat != has_lon:
+            raise ValueError("Both lat and lon must be provided together in context.")
+        if has_lat and has_lon:
+            try:
+                lat_val = float(ctx["lat"])
+                lon_val = float(ctx["lon"])
+            except (TypeError, ValueError) as err:
+                raise ValueError("Context lat and lon must be valid numbers.") from err
+            if not (math.isfinite(lat_val) and math.isfinite(lon_val)):
+                raise ValueError("Context lat and lon must be finite numbers.")
+            if not (LAT["ge"] <= lat_val <= LAT["le"] and LON["ge"] <= lon_val <= LON["le"]):
+                raise ValueError(
+                    f"Context coordinates must fall inside Bengaluru ({LAT['ge']}..{LAT['le']} N, {LON['ge']}..{LON['le']} E)."
+                )
+        cat = ctx.get("category")
+        if cat is not None and cat not in CONFIG["commercial"]["categories"]:
+            raise ValueError(f"Unknown business category '{cat}'.")
+        return ctx
+
 
 @router.post("/ai-assistant/chat")
 def chat(body: Chat):
@@ -405,6 +529,7 @@ def trends(area: str | None = None):
             db.environmental_observations.c.station, db.environmental_observations.c.observed)).mappings()]
         snaps = [dict(r) for r in c.execute(select(db.snapshot_history).where(db.snapshot_history.c.area == area)
                                             .order_by(db.snapshot_history.c.updated)).mappings()] if area else []
+        pop_summary = population.summarize_db_epochs(c)
     stations = {}
     for r in aqi:
         stations.setdefault(r["station"], []).append(dict(observed=r["observed"], value=r["value"]))
@@ -414,7 +539,7 @@ def trends(area: str | None = None):
         air=[dict(station=k, observations=v, status=status(len(v))) for k, v in stations.items()],
         facilities=dict(area=area, snapshots=snaps, status=status(len(snaps)) if area else None,
                         note="Each 'Refresh from OpenStreetMap' stores a dated count snapshot. Trends need at least three."),
-        population=dict(status="single observation (no trend)", note="Only Census 2011 is bundled. Add Census 2021/2027 ward tables to compare periods."),
+        population=pop_summary,
         flood=dict(status="undated records", note="Published flood points carry no dates, so no time series can be built."),
         green_cover=dict(status="unavailable", note="No dated land-cover data is bundled (integration point: Sentinel-2 / ESA WorldCover)."),
         forecast=dict(available=False, note="No growth projection is shown: no forecasting model has been validated."))
@@ -486,6 +611,11 @@ def ml_summary():
     return ml.get_ml_summary()
 
 
+@router.get("/ml/cells", tags=["ML Intelligence"])
+def ml_cells():
+    return ml.get_ml_cells()
+
+
 @router.get("/ml/cell/{cell_id}", tags=["ML Intelligence"])
 def ml_cell(cell_id: str):
     res = ml.get_cell_ml_insights(cell_id)
@@ -497,3 +627,36 @@ def ml_cell(cell_id: str):
 @router.get("/ml/point", tags=["ML Intelligence"])
 def ml_point(lat: float = Query(**LAT), lon: float = Query(**LON)):
     return ml.get_point_ml_insights(lat, lon)
+
+
+@router.get("/ml/flood-susceptibility", tags=["ML Intelligence"])
+def ml_flood_susceptibility(lat: float = Query(**LAT), lon: float = Query(**LON)):
+    """Model-based spatial flood susceptibility (XGBoost + Spatial Block CV + SHAP).
+
+    Strictly distinct from Historical Flood Evidence (BBMP/KSRSAC); real-time
+    flood forecasting is not implemented.
+    """
+    return ml.get_flood_susceptibility(lat, lon)
+
+
+@router.get("/ml/commercial-gap", tags=["ML Intelligence"])
+def ml_commercial_gap(
+    lat: float = Query(**LAT),
+    lon: float = Query(**LON),
+    category: str = Query(..., min_length=1, max_length=60),
+):
+    """Structural commercial supply-vs-expected indicator (LightGBM + Spatial Block CV + SHAP).
+
+    Accepts the 4 trained ML categories (Food & drink, Healthcare, Groceries, Shopping)
+    or any of the 12 UrbanLens commercial category keys, documenting direct/proxy/unsupported
+    mappings transparently. Never implies guaranteed revenue, profit, or proven unmet demand.
+    """
+    try:
+        return ml.get_commercial_gap(lat, lon, category)
+    except KeyError as err:
+        raise HTTPException(
+            400,
+            "Unsupported or unknown category. Trained ML categories: "
+            f"{', '.join(ml.TRAINED_COMMERCIAL_CATEGORIES)}. "
+            f"Valid UrbanLens categories: {', '.join(CATS)}.",
+        ) from err

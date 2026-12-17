@@ -134,7 +134,19 @@ class MLApi(unittest.TestCase):
         cdata = cell_res.json()
         self.assertEqual(cdata["cell_id"], cell_id)
         self.assertTrue(cdata["is_outlier"])
+        self.assertEqual(cdata["reason"], sdata["top_outliers"][0]["reason"])
         self.assertEqual(len(cdata["similar_cells"]), 5)
+
+        cells_res = self.client.get("/api/ml/cells")
+        self.assertEqual(cells_res.status_code, 200)
+        cells_data = cells_res.json()
+        self.assertEqual(cells_data["n_cells"], 714)
+        self.assertEqual(len(cells_data["cells"]), 714)
+        self.assertEqual(sum(1 for c in cells_data["cells"] if c["is_outlier"]), sdata["outlier_count"])
+        top_ids = {o["cell_id"] for o in sdata["top_outliers"]}
+        other_outlier = next(c for c in cells_data["cells"] if c["is_outlier"] and c["cell_id"] not in top_ids)
+        other_res = self.client.get(f"/api/ml/cell/{other_outlier['cell_id']}").json()
+        self.assertTrue(other_res["reason"])
 
         missing_res = self.client.get("/api/ml/cell/not_a_real_cell")
         self.assertEqual(missing_res.status_code, 404)
@@ -150,7 +162,7 @@ class MLApi(unittest.TestCase):
         self.assertEqual(oob_res.status_code, 422)
 
         openapi = self.client.get("/openapi.json").json()
-        for path in ("/api/ml/summary", "/api/ml/cell/{cell_id}", "/api/ml/point"):
+        for path in ("/api/ml/summary", "/api/ml/cells", "/api/ml/cell/{cell_id}", "/api/ml/point"):
             self.assertIn("ML Intelligence", openapi["paths"][path]["get"]["tags"])
 
 

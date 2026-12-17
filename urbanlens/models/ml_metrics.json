@@ -53,84 +53,84 @@
     "risk.flood_level"
   ],
   "clustering_method": "PCA(n_components=3) + KMeans",
-  "pca_variance_explained": 0.5263,
+  "pca_variance_explained": 0.5068,
   "n_clusters": 4,
   "k_silhouette_scores": {
-    "3": 0.3489,
-    "4": 0.355,
-    "5": 0.3274,
-    "6": 0.3408
+    "3": 0.3543,
+    "4": 0.3687,
+    "5": 0.3285,
+    "6": 0.2988
   },
-  "silhouette_score": 0.355,
+  "silhouette_score": 0.3687,
   "outlier_count": 36,
   "outlier_rate": 0.0504,
   "clusters": [
     {
       "id": 0,
       "label": "Peripheral Developing Fringe",
-      "count": 229,
+      "count": 231,
       "centroid_averages": {
-        "residential_adjusted": 5.71,
-        "commercial": 3.11,
-        "transport": 2.86,
+        "residential_adjusted": 5.69,
+        "commercial": 3.16,
+        "transport": 2.8,
         "environment": 4.84,
-        "flood_exposure": 0.37,
-        "air_aqi": 92.82,
-        "pop_density": 5145.57,
-        "pois_n500": 2.95,
-        "nearest_metro_m": 4244.53,
-        "water_line_m": 959.15
+        "flood_exposure": 0.33,
+        "air_aqi": 92.52,
+        "pop_density": 8225.67,
+        "pois_n500": 3.0,
+        "nearest_metro_m": 4278.21,
+        "water_line_m": 939.78
       }
     },
     {
       "id": 1,
       "label": "Transit-Rich Commercial Core",
-      "count": 83,
+      "count": 91,
       "centroid_averages": {
-        "residential_adjusted": 8.37,
-        "commercial": 7.87,
-        "transport": 7.73,
-        "environment": 7.98,
-        "flood_exposure": 1.67,
-        "air_aqi": 104.88,
-        "pop_density": 17295.55,
-        "pois_n500": 81.12,
-        "nearest_metro_m": 1571.18,
-        "water_line_m": 201.98
+        "residential_adjusted": 8.1,
+        "commercial": 7.76,
+        "transport": 7.79,
+        "environment": 7.89,
+        "flood_exposure": 1.9,
+        "air_aqi": 106.92,
+        "pop_density": 38485.41,
+        "pois_n500": 78.2,
+        "nearest_metro_m": 1610.19,
+        "water_line_m": 206.86
       }
     },
     {
       "id": 2,
-      "label": "Green Established Residential",
-      "count": 270,
+      "label": "Flood-Prone Dense Urban Belt",
+      "count": 130,
       "centroid_averages": {
-        "residential_adjusted": 7.42,
-        "commercial": 4.67,
-        "transport": 4.87,
-        "environment": 7.04,
-        "flood_exposure": 0.86,
-        "air_aqi": 88.34,
-        "pop_density": 7671.94,
-        "pois_n500": 15.14,
-        "nearest_metro_m": 2957.96,
-        "water_line_m": 388.24
+        "residential_adjusted": 6.64,
+        "commercial": 5.81,
+        "transport": 6.41,
+        "environment": 6.83,
+        "flood_exposure": 2.81,
+        "air_aqi": 96.84,
+        "pop_density": 48117.94,
+        "pois_n500": 15.56,
+        "nearest_metro_m": 2235.24,
+        "water_line_m": 361.75
       }
     },
     {
       "id": 3,
-      "label": "Flood-Prone Dense Urban Belt",
-      "count": 132,
+      "label": "Green Established Residential",
+      "count": 262,
       "centroid_averages": {
-        "residential_adjusted": 6.91,
-        "commercial": 6.29,
-        "transport": 6.82,
-        "environment": 7.06,
-        "flood_exposure": 2.98,
-        "air_aqi": 100.25,
-        "pop_density": 28828.03,
-        "pois_n500": 21.65,
-        "nearest_metro_m": 1774.12,
-        "water_line_m": 316.88
+        "residential_adjusted": 7.44,
+        "commercial": 4.58,
+        "transport": 5.04,
+        "environment": 7.17,
+        "flood_exposure": 0.9,
+        "air_aqi": 89.14,
+        "pop_density": 6763.97,
+        "pois_n500": 17.25,
+        "nearest_metro_m": 2709.41,
+        "water_line_m": 382.15
       }
     }
   ],
@@ -141,8 +141,8 @@
       "corporation": "Central",
       "lat": 12.972171,
       "lon": 77.603993,
-      "anomaly_score": 0.1303,
-      "reason": "high food & drink within 500 m (+13.0\u03c3); high business density (+10.4\u03c3); high shopping within 1 km (+9.3\u03c3)"
+      "anomaly_score": 0.1406,
+      "reason": "high food & drink within 500 m (+13.0\u03c3); high business density (/km\u00b2) (+10.4\u03c3); high shopping within 1 km (+9.3\u03c3)"
     },
     {
       "cell_id": "787_1435",
@@ -150,8 +150,17 @@
       "corporation": "Central",
       "lat": 12.971706,
       "lon": 77.650047,
-      "anomaly_score": 0.1018,
-      "reason": "high groceries within 500 m (+5.8\u03c3); high business density (+5.1\u03c3); high POIs within 500 m (+4.8\u03c3)"
+      "anomaly_score": 0.0934,
+      "reason": "high groceries within 500 m (+5.8\u03c3); high business density (/km\u00b2) (+5.1\u03c3); high POIs within 500 m (+4.8\u03c3)"
+    },
+    {
+      "cell_id": "786_1436",
+      "ward": "Indiranagar",
+      "corporation": "Central",
+      "lat": 12.980833,
+      "lon": 77.640931,
+      "anomaly_score": 0.0911,
+      "reason": "high POIs within 300 m (+10.2\u03c3); high POIs within 500 m (+7.8\u03c3); high business density (/km\u00b2) (+7.7\u03c3)"
     },
     {
       "cell_id": "786_1435",
@@ -159,7 +168,7 @@
       "corporation": "Central",
       "lat": 12.971799,
       "lon": 77.640836,
-      "anomaly_score": 0.0895,
+      "anomaly_score": 0.0889,
       "reason": "high food & drink within 1 km (+7.7\u03c3); high healthcare within 1 km (+5.8\u03c3); high food & drink within 500 m (+5.5\u03c3)"
     },
     {
@@ -168,35 +177,8 @@
       "corporation": "South",
       "lat": 12.935853,
       "lon": 77.622036,
-      "anomaly_score": 0.0891,
+      "anomaly_score": 0.0873,
       "reason": "high food & drink within 1 km (+6.1\u03c3); high POIs within 300 m (+5.9\u03c3); high food & drink within 500 m (+5.9\u03c3)"
-    },
-    {
-      "cell_id": "777_1435",
-      "ward": "Bhuvaneshwari Nagar",
-      "corporation": "Central",
-      "lat": 12.972628,
-      "lon": 77.557937,
-      "anomaly_score": 0.0862,
-      "reason": "high flood exposure index (+5.3\u03c3); high flood records count (+5.2\u03c3); high population density (+5.1\u03c3)"
-    },
-    {
-      "cell_id": "778_1435",
-      "ward": "Cottonpete",
-      "corporation": "Central",
-      "lat": 12.972537,
-      "lon": 77.567148,
-      "anomaly_score": 0.0777,
-      "reason": "high flood exposure index (+5.2\u03c3); high flood-prone exposure (+5.1\u03c3); high nearby flood points (500 m) (+4.1\u03c3)"
-    },
-    {
-      "cell_id": "786_1436",
-      "ward": "Indiranagar",
-      "corporation": "Central",
-      "lat": 12.980833,
-      "lon": 77.640931,
-      "anomaly_score": 0.077,
-      "reason": "high POIs within 300 m (+10.2\u03c3); high POIs within 500 m (+7.8\u03c3); high business density (+7.7\u03c3)"
     },
     {
       "cell_id": "783_1431",
@@ -204,8 +186,17 @@
       "corporation": "South",
       "lat": 12.935945,
       "lon": 77.612827,
-      "anomaly_score": 0.0757,
-      "reason": "high food & drink within 500 m (+7.2\u03c3); high business density (+6.1\u03c3); high POIs within 300 m (+5.3\u03c3)"
+      "anomaly_score": 0.0747,
+      "reason": "high food & drink within 500 m (+7.2\u03c3); high business density (/km\u00b2) (+6.1\u03c3); high POIs within 300 m (+5.3\u03c3)"
+    },
+    {
+      "cell_id": "794_1434",
+      "ward": "Priyadarshini Ward",
+      "corporation": "East",
+      "lat": 12.962008,
+      "lon": 77.714421,
+      "anomaly_score": 0.0736,
+      "reason": "high groceries within 500 m (+7.0\u03c3); high business density (/km\u00b2) (+5.9\u03c3); high food & drink within 500 m (+5.3\u03c3)"
     },
     {
       "cell_id": "776_1438",
@@ -213,17 +204,417 @@
       "corporation": "West",
       "lat": 12.99982,
       "lon": 77.549002,
-      "anomaly_score": 0.069,
-      "reason": "high POIs within 300 m (+5.3\u03c3); high POIs within 500 m (+4.5\u03c3); high business density (+4.5\u03c3)"
+      "anomaly_score": 0.0692,
+      "reason": "high POIs within 300 m (+5.3\u03c3); high POIs within 500 m (+4.5\u03c3); high business density (/km\u00b2) (+4.5\u03c3)"
     },
     {
-      "cell_id": "776_1434",
-      "ward": "Old Guddadahalli",
+      "cell_id": "778_1435",
+      "ward": "Cottonpete",
       "corporation": "Central",
-      "lat": 12.963685,
-      "lon": 77.548634,
-      "anomaly_score": 0.062,
-      "reason": "high population density (+5.6\u03c3); high flood-prone exposure (+5.0\u03c3); high 1 km population (+5.0\u03c3)"
+      "lat": 12.972537,
+      "lon": 77.567148,
+      "anomaly_score": 0.0648,
+      "reason": "high flood exposure index (+5.2\u03c3); high flood-prone exposure (+5.1\u03c3); high nearby flood points (500 m) (+4.1\u03c3)"
+    },
+    {
+      "cell_id": "783_1438",
+      "ward": "Pulakeshi Nagar",
+      "corporation": "North",
+      "lat": 12.999178,
+      "lon": 77.613487,
+      "anomaly_score": 0.0545,
+      "reason": "high drain buffer class (+4.2\u03c3); high business density (/km\u00b2) (+3.6\u03c3); high POIs within 300 m (+3.5\u03c3)"
     }
-  ]
+  ],
+  "flood_susceptibility": {
+    "model": "XGBClassifier",
+    "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+    "n_blocks": 41,
+    "n_pos": 591,
+    "n_neg": 123,
+    "base_rate": 0.8277,
+    "scale_pos_weight": 0.2081,
+    "roc_auc": 0.7656,
+    "pr_auc": 0.9384,
+    "brier_score": 0.1686,
+    "band_counts": {
+      "Low": 91,
+      "Moderate": 123,
+      "Elevated": 146,
+      "High": 354
+    },
+    "feature_names": [
+      "elevation_m",
+      "elevation_min_m",
+      "slope_deg",
+      "relative_elevation_m",
+      "drain.primary_m",
+      "drain.secondary_m",
+      "drain.buffer_class",
+      "nearest.Water bodies",
+      "cell.pop_density",
+      "pois.n500",
+      "score.business_density"
+    ],
+    "feature_importances": [
+      {
+        "feature": "cell.pop_density",
+        "label": "population density (GHS-POP 2025)",
+        "mean_abs_shap": 0.703
+      },
+      {
+        "feature": "pois.n500",
+        "label": "POIs within 500 m",
+        "mean_abs_shap": 0.6641
+      },
+      {
+        "feature": "slope_deg",
+        "label": "terrain slope (\u00b0)",
+        "mean_abs_shap": 0.2672
+      },
+      {
+        "feature": "drain.primary_m",
+        "label": "primary drain distance (m)",
+        "mean_abs_shap": 0.2182
+      },
+      {
+        "feature": "nearest.Water bodies",
+        "label": "distance to water bodies",
+        "mean_abs_shap": 0.1551
+      },
+      {
+        "feature": "elevation_min_m",
+        "label": "minimum elevation (m)",
+        "mean_abs_shap": 0.1435
+      },
+      {
+        "feature": "drain.secondary_m",
+        "label": "secondary drain distance (m)",
+        "mean_abs_shap": 0.1364
+      },
+      {
+        "feature": "elevation_m",
+        "label": "mean elevation (m)",
+        "mean_abs_shap": 0.103
+      },
+      {
+        "feature": "relative_elevation_m",
+        "label": "relative elevation vs 3x3 neighbours (m)",
+        "mean_abs_shap": 0.0702
+      },
+      {
+        "feature": "score.business_density",
+        "label": "business density (/km\u00b2)",
+        "mean_abs_shap": 0.0478
+      },
+      {
+        "feature": "drain.buffer_class",
+        "label": "drain buffer class",
+        "mean_abs_shap": 0.0
+      }
+    ],
+    "limitations": "Trained on historical BBMP/KSRSAC flood and low-lying point locations where absence of a reported point is not guaranteed safety. Captures static terrain, storm-drain proximity, and urbanization only; excludes rainfall intensity, sewer capacity, and temporal weather\u2014real-time flood forecasting is not implemented."
+  },
+  "commercial_market_gap": {
+    "Food & drink": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Food & drink)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.827,
+      "r2_log": 0.827,
+      "r2_count": 0.7091,
+      "mae": 10.5069,
+      "mae_count": 10.5069,
+      "mae_log": 0.4779,
+      "mean_actual": 26.2073,
+      "mean_expected": 22.6552,
+      "residual_mean": -3.5521,
+      "residual_std": 21.2118,
+      "status_counts": {
+        "Underserved Opportunity": 95,
+        "Balanced Market": 504,
+        "Saturated": 115
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.5909
+        },
+        {
+          "feature": "n1000.Fitness",
+          "label": "fitness within 1 km",
+          "mean_abs_shap": 0.2089
+        },
+        {
+          "feature": "n1000.Groceries",
+          "label": "groceries within 1 km",
+          "mean_abs_shap": 0.1774
+        },
+        {
+          "feature": "n1000.Pharmacies",
+          "label": "pharmacies within 1 km",
+          "mean_abs_shap": 0.1646
+        },
+        {
+          "feature": "n1000.Employment hubs",
+          "label": "employment hubs within 1 km",
+          "mean_abs_shap": 0.1379
+        },
+        {
+          "feature": "n1000.Education",
+          "label": "education within 1 km",
+          "mean_abs_shap": 0.0962
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Healthcare": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Healthcare)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.7165,
+      "r2_log": 0.7165,
+      "r2_count": 0.6957,
+      "mae": 4.0167,
+      "mae_count": 4.0167,
+      "mae_log": 0.4794,
+      "mean_actual": 9.4342,
+      "mean_expected": 8.2327,
+      "residual_mean": -1.2014,
+      "residual_std": 6.4127,
+      "status_counts": {
+        "Underserved Opportunity": 143,
+        "Balanced Market": 434,
+        "Saturated": 137
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Groceries",
+          "label": "groceries within 1 km",
+          "mean_abs_shap": 0.3311
+        },
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.2073
+        },
+        {
+          "feature": "n1000.Pharmacies",
+          "label": "pharmacies within 1 km",
+          "mean_abs_shap": 0.1322
+        },
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.1314
+        },
+        {
+          "feature": "n1000.Bus stops",
+          "label": "bus stops within 1 km",
+          "mean_abs_shap": 0.1145
+        },
+        {
+          "feature": "n1000.Parks & play",
+          "label": "parks & play within 1 km",
+          "mean_abs_shap": 0.0741
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Groceries": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Groceries)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.7494,
+      "r2_log": 0.7494,
+      "r2_count": 0.7331,
+      "mae": 2.1656,
+      "mae_count": 2.1656,
+      "mae_log": 0.3905,
+      "mean_actual": 5.5126,
+      "mean_expected": 5.0456,
+      "residual_mean": -0.467,
+      "residual_std": 3.3825,
+      "status_counts": {
+        "Underserved Opportunity": 147,
+        "Balanced Market": 424,
+        "Saturated": 143
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Pharmacies",
+          "label": "pharmacies within 1 km",
+          "mean_abs_shap": 0.2864
+        },
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.2523
+        },
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.2215
+        },
+        {
+          "feature": "n1000.Healthcare",
+          "label": "healthcare within 1 km",
+          "mean_abs_shap": 0.1213
+        },
+        {
+          "feature": "n1000.Education",
+          "label": "education within 1 km",
+          "mean_abs_shap": 0.0579
+        },
+        {
+          "feature": "n1000.Shopping",
+          "label": "shopping within 1 km",
+          "mean_abs_shap": 0.0524
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Shopping": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Shopping)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.345,
+      "r2_log": 0.345,
+      "r2_count": 0.2293,
+      "mae": 0.6416,
+      "mae_count": 0.6416,
+      "mae_log": 0.3069,
+      "mean_actual": 0.7465,
+      "mean_expected": 0.5855,
+      "residual_mean": -0.161,
+      "residual_std": 1.3358,
+      "status_counts": {
+        "Underserved Opportunity": 106,
+        "Balanced Market": 506,
+        "Saturated": 102
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.1337
+        },
+        {
+          "feature": "n1000.Pharmacies",
+          "label": "pharmacies within 1 km",
+          "mean_abs_shap": 0.0692
+        },
+        {
+          "feature": "n1000.Groceries",
+          "label": "groceries within 1 km",
+          "mean_abs_shap": 0.0564
+        },
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.0446
+        },
+        {
+          "feature": "nearest.Metro",
+          "label": "distance to metro",
+          "mean_abs_shap": 0.0353
+        },
+        {
+          "feature": "pop.r1000",
+          "label": "1 km population (GHS-POP 2025)",
+          "mean_abs_shap": 0.035
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    }
+  }
 }

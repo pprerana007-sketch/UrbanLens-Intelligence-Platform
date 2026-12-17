@@ -26,8 +26,12 @@ PROBES = {
 }
 
 
-def score(kind, f, category="other", weights=None):
-    return scoring.residential(f, weights) if kind == "residential" else scoring.commercial(f, category, weights)
+def score(kind, f, category="other", weights=None, include_sensitivity: bool = False):
+    return (
+        scoring.residential(f, weights, include_sensitivity=include_sensitivity)
+        if kind == "residential"
+        else scoring.commercial(f, category, weights, include_sensitivity=include_sensitivity)
+    )
 
 
 def competitor_category(category):
@@ -118,27 +122,56 @@ def precautions(risk_result, features, kind):
     if features.get("water.line_m") is not None and features["water.line_m"] > 800:
         out.append("Confirm BWSSB connection status; budget for tanker supply if unconnected.")
     if kind == "commercial":
-        out.append("Validate footfall at the actual frontage at different times; demand here uses Census 2011 residents.")
+        out.append("Validate footfall at the actual frontage at different times; residential demand uses Copernicus GHS-POP 2025 and 2011 worker ratios.")
     out.append("Verify title, approvals and zoning for the exact parcel with the issuing authorities.")
     return out
 
 
+def water_infrastructure_status(features: dict) -> dict:
+    """Explicitly distinguish mapped BWSSB pipeline proximity from unverified household water supply."""
+    line_m = features.get("water.line_m")
+    unverified = "Unverified — requires BWSSB / site confirmation"
+    return {
+        "mapped_pipeline_proximity_m": line_m,
+        "mapped_pipeline_status": (
+            f"{round(line_m)} m to nearest mapped BWSSB supply line (simplified subset)"
+            if line_m is not None
+            else "Outside mapped BWSSB core service area"
+        ),
+        "mapped_pipeline_basis": "proximity_screening",
+        "household_connection_status": unverified,
+        "supply_schedule_status": unverified,
+        "groundwater_status": unverified,
+        "official_portal": "https://bwssb.karnataka.gov.in/",
+        "note": (
+            "Mapped BWSSB pipeline proximity measures straight-line distance to a simplified public "
+            "line dataset only. Actual household water connection, Cauvery supply schedule, pressure, "
+            "and borewell/groundwater status remain unverified until confirmed with BWSSB and on site."
+        ),
+    }
+
+
 def assess_point(lat, lon, kind="residential", category="other", weights=None, live=None, name=None) -> dict:
     f, ev = point_features(lat, lon, live)
-    res = score(kind, f, category, weights)
+    res = score(kind, f, category, weights, include_sensitivity=True)
+    sens = res.pop("sensitivity_analysis")
     rk = risk.assess(f, ev)
     adj = risk.adjust(res["score"], rk)
     conf = confidence.assess(res, f, live=bool(live))
     exp = explain(kind, res, f, category, weights)
+    water = water_infrastructure_status(f)
     nearby = sorted(ev["nearest"].items(), key=lambda kv: kv[1]["metres"])
     out = dict(location=dict(lat=lat, lon=lon, name=name or f"{lat:.5f}, {lon:.5f}", ward=ev["ward"],
                              census_ward=ev["census_ward"]),
                kind=kind, result=res, score=res["score"], band=res["band"], risk=rk, risk_adjusted=adj,
-               confidence=conf, explanation=exp, precautions=precautions(rk, f, kind),
+               confidence=conf, explanation=exp, sensitivity_analysis=sens,
+               water_infrastructure=water, precautions=precautions(rk, f, kind),
                nearby=[dict(category=c, **v) for c, v in nearby],
-               evidence=dict(flood=ev["flood"][:25], air=ev["air"], population=ev["population"]),
+               evidence=dict(flood=ev["flood"][:25], air=ev["air"], population=ev["population"],
+                             population_provenance=ev.get("population_provenance")),
+               population_provenance=ev.get("population_provenance"),
                features=f, live=dict(used=bool(live), updated=live.get("updated") if live else None),
-               config_version=CONFIG["version"], scale="0-10")
+               config_version=CONFIG["version"], assessed_at=sens["assessed_at"], scale="0-10")
     if kind == "commercial":
         out["competitors_nearby"] = competitors(lat, lon, res)
     return out

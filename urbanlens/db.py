@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import (Column, Float, ForeignKey, Integer, JSON, MetaData,
-                        String, Table, Text, create_engine, select, text)
+                        String, Table, Text, create_engine, inspect, select, text)
 
 ROOT = Path(__file__).resolve().parents[1]
 db_path = Path(os.getenv("URBANLENS_DATA", str(ROOT / "data")))
@@ -72,12 +72,18 @@ business_categories = Table("business_categories", meta, Column("key", String(40
 dataset_metadata = Table("dataset_metadata", meta, Column("key", String(40), primary_key=True),
                          Column("name", Text), Column("source", Text), Column("url", Text),
                          Column("collected", String(40)), Column("updated", String(40)), Column("coverage", Text),
-                         Column("attributes", Text), Column("limitations", Text), Column("reliability", Float))
+                         Column("resolution", Text), Column("attributes", Text), Column("limitations", Text),
+                         Column("reliability", Float), Column("year", Integer), Column("licence", Text),
+                         Column("published", String(40)), Column("data_type", String(30)),
+                         Column("status", String(30)))
 data_confidence_metrics = _t("data_confidence_metrics", Column("dataset", ForeignKey("dataset_metadata.key")),
                              Column("component", String(30)), Column("value", Float), Column("computed", String(40)))
 population_indicators = _t("population_indicators", Column("ward_no", Integer), Column("name", String(100)),
                            Column("population", Integer), Column("households", Integer), Column("workers", Integer),
-                           Column("literate", Integer), Column("area_km2", Float), Column("census_year", Integer))
+                           Column("literate", Integer), Column("area_km2", Float), Column("census_year", Integer),
+                           Column("year", Integer), Column("source", Text), Column("licence", Text),
+                           Column("published", String(40)), Column("data_type", String(30)),
+                           Column("dataset_key", String(40)), Column("area_id", String(100)))
 environmental_observations = _t("environmental_observations", Column("station", String(100)),
                                 Column("agency", String(20)), Column("lat", Float), Column("lon", Float),
                                 Column("metric", String(20)), Column("value", Float), Column("observed", String(40)),
@@ -87,15 +93,61 @@ flood_observations = _t("flood_observations", Column("name", String(200)), Colum
 snapshot_history = _t("snapshot_history", Column("area", ForeignKey("localities.id"), index=True),
                       Column("updated", String(40)), Column("source_date", String(40)), Column("counts", JSON),
                       Column("road_km", Float))
+route_cache = Table("route_cache", meta,
+                    Column("cache_key", String(64), primary_key=True),
+                    Column("kind", String(20), index=True),
+                    Column("mode", String(20)),
+                    Column("from_lat", Float),
+                    Column("from_lon", Float),
+                    Column("to_lat", Float),
+                    Column("to_lon", Float),
+                    Column("minutes", Integer),
+                    Column("routing_source", String(40)),
+                    Column("road_distance_m", Float),
+                    Column("travel_time_min", Float),
+                    Column("payload", JSON),
+                    Column("created", String(40)))
 schema_version = Table("schema_version", meta, Column("version", Integer, primary_key=True), Column("applied", String(40)))
-SCHEMA = 3
+SCHEMA = 6
+
+
+def _ensure_columns(conn):
+    """Safely add newly introduced columns to pre-existing SQLite/Postgres tables."""
+    insp = inspect(conn)
+    additions = {
+        "dataset_metadata": [
+            ("year", "INTEGER"),
+            ("licence", "TEXT"),
+            ("published", "VARCHAR(40)"),
+            ("data_type", "VARCHAR(30)"),
+            ("resolution", "TEXT"),
+            ("status", "VARCHAR(30)"),
+        ],
+        "population_indicators": [
+            ("year", "INTEGER"),
+            ("source", "TEXT"),
+            ("licence", "TEXT"),
+            ("published", "VARCHAR(40)"),
+            ("data_type", "VARCHAR(30)"),
+            ("dataset_key", "VARCHAR(40)"),
+            ("area_id", "VARCHAR(100)"),
+        ],
+    }
+    for table_name, cols in additions.items():
+        if not insp.has_table(table_name):
+            continue
+        existing_cols = {c["name"] for c in insp.get_columns(table_name)}
+        for col_name, col_type in cols:
+            if col_name not in existing_cols:
+                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
 
 
 def seed_reference(conn):
     """Load bundled reference data into queryable tables once per schema version."""
     from datetime import datetime, timezone
     from .config import CONFIG
-    from .datasets import REGISTRY, confidence
+    from .datasets import REGISTRY, confidence, describe
+    from .population import load_extra_epochs
     from .public_data import air_stations, load
     if conn.scalar(select(schema_version.c.version).where(schema_version.c.version == SCHEMA)):
         return
@@ -106,16 +158,48 @@ def seed_reference(conn):
     for k, c in CONFIG["commercial"]["categories"].items():
         conn.execute(business_categories.insert().values(key=k, name=c["name"], weights=c["weights"],
                      competitors=c.get("competitors", []), complementary=c.get("complementary", [])))
+    described = {d["key"]: d for d in describe()}
     for k, m in REGISTRY.items():
-        conn.execute(dataset_metadata.insert().values(key=k, name=m["name"], source=m["source"], url=m["url"],
-                     collected=m.get("collected"), updated=m.get("updated"), coverage=m["coverage"],
-                     attributes=m["attributes"], limitations=m["limitations"],
-                     reliability=m["components"]["reliability"]))
+        d = described[k]
+        year_val = m.get("year") or (int(m["updated"][:4]) if m.get("updated") and m["updated"][:4].isdigit() else None)
+        conn.execute(dataset_metadata.insert().values(
+            key=k, name=m["name"], source=m["source"], url=m["url"],
+            collected=m.get("collected"), updated=m.get("updated"), coverage=m["coverage"],
+            resolution=d.get("resolution"), attributes=m["attributes"], limitations=m["limitations"],
+            reliability=m["components"]["reliability"],
+            year=year_val, licence=d.get("licence"), published=d.get("published"),
+            data_type=d.get("data_type"), status=d.get("status")))
         for comp, v in confidence(k, CONFIG["confidence"]["component_weights"])["components"].items():
             conn.execute(data_confidence_metrics.insert().values(dataset=k, component=comp, value=v, computed=now))
-    conn.execute(population_indicators.insert(), [dict(ward_no=w["ward_no"], name=w["name"], population=w["population"],
-                 households=w["households"], workers=w["workers"], literate=w["literate"], area_km2=w["area_km2"],
-                 census_year=2011) for w in load("census2011_wards")])
+    c11 = REGISTRY["census2011"]
+    conn.execute(population_indicators.insert(), [
+        dict(ward_no=w["ward_no"], name=w["name"], population=w["population"],
+             households=w["households"], workers=w["workers"], literate=w["literate"],
+             area_km2=w["area_km2"], census_year=2011, year=2011,
+             source=c11["source"], licence=c11["licence"], published=c11["published"],
+             data_type=c11["data_type"], dataset_key="census2011", area_id=f"bbmp-2011-{w['ward_no']}")
+        for w in load("census2011_wards")
+    ])
+    for ep in load_extra_epochs():
+        rows = ep.get("wards") or []
+        if not rows:
+            continue
+        ep_key = ep["dataset_key"]
+        if ep_key not in REGISTRY:
+            conn.execute(dataset_metadata.insert().values(
+                key=ep_key, name=ep.get("name", ep_key), source=ep["source"], url=ep.get("url", ""),
+                collected=ep.get("published"), updated=ep.get("published"),
+                coverage=ep.get("coverage", "Bengaluru"), attributes="Population by ward",
+                limitations=ep.get("limitations", ""), reliability=0.85 if ep["data_type"] == "official_census" else 0.75,
+                year=ep["year"], licence=ep["licence"], published=ep.get("published"), data_type=ep["data_type"]))
+        conn.execute(population_indicators.insert(), [
+            dict(ward_no=w.get("ward_no"), name=w["name"], population=int(round(w["population"])),
+                 households=w.get("households"), workers=w.get("workers"), literate=w.get("literate"),
+                 area_km2=w.get("area_km2"), census_year=int(ep["year"]), year=int(ep["year"]),
+                 source=ep["source"], licence=ep["licence"], published=ep.get("published"),
+                 data_type=ep["data_type"], dataset_key=ep_key, area_id=w.get("area_id"))
+            for w in rows
+        ])
     conn.execute(environmental_observations.insert(), [dict(station=s["name"], agency=s["agency"], lat=s["lat"],
                  lon=s["lon"], metric="AQI", value=s["aqi"], observed=s["observed"], source=REGISTRY["aqi"]["url"])
                  for s in air_stations()])
@@ -130,6 +214,7 @@ def slug(value):
 def init():
     meta.create_all(engine)
     with engine.begin() as conn, (Path(__file__).parent / "catalog.csv").open(newline="", encoding="utf8") as f:
+        _ensure_columns(conn)
         existing = set(conn.scalars(select(areas.c.id)))
         for row in csv.DictReader(f):
             key = slug(row["name"])

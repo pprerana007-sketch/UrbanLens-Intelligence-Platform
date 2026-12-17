@@ -1,6 +1,6 @@
-import {useEffect,useState} from 'react'
-import {GeoMap} from './Map'
-import {Area,Detail,Point,api,issueTypes,shortDate,show} from './model'
+import {useEffect,useRef,useState} from 'react'
+import {GeoMap,MapRoute} from './Map'
+import {Area,Detail,NearestAccessResponse,Point,RouteResponse,RoutingMode,api,fetchNearestAccess,fetchRoute,issueTypes,shortDate,show} from './model'
 
 const tabs = ['Buyer brief','Facilities','Flood & drainage','Utilities & air','Plot checklist','Community reports']
 const priority = ['Healthcare','Education','Metro','Bus stops','Groceries','Parks & play','Pharmacies','Rail stations','Employment hubs','Waste and sewage','Water bodies']
@@ -62,8 +62,14 @@ export function BuyerDashboard({id,email,signIn}:{id:string;email:string;signIn:
  const [focused,setFocused]=useState<Point>(),[pick,setPick]=useState<[number,number]>()
  const [showWater,setShowWater]=useState(false)
  const [plotMode,setPlotMode]=useState(false),[showFlood,setShowFlood]=useState(true),[showDrains,setShowDrains]=useState(false)
+ const [routeMode,setRouteMode]=useState<RoutingMode>('walk')
+ const [activeRoute,setActiveRoute]=useState<RouteResponse|null>(null)
+ const [nearestAccess,setNearestAccess]=useState<NearestAccessResponse|null>(null)
+ const [routeBusy,setRouteBusy]=useState(false),[routeErr,setRouteErr]=useState('')
+ const routeAbort=useRef<AbortController|null>(null)
  const [checked,setChecked]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('urbanlens-check-'+id)||'[]')}catch{return []}})
  useEffect(()=>{let active=true;api<Detail>(path).then(result=>{if(active)setD(result)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[path])
+ useEffect(()=>()=>{routeAbort.current?.abort()},[])
  if(!d)return <div className="shell section"><a href="#/explore">← Explore Areas</a><div className={error?'alert':'empty'} role="status">{error||'Loading public datasets…'}</div></div>
  const {area,civic}=d
  const filtered=d.points.filter(p=>(category==='All categories'||p.category===category)&&(p.metres??0)<=filterM&&
@@ -74,15 +80,50 @@ export function BuyerDashboard({id,email,signIn}:{id:string;email:string;signIn:
    try{setD(await api<Detail>(path+'/refresh','POST'));setMessage('OpenStreetMap snapshot is up to date.')}
    catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
+ function loadRouteTo(point:Point,mode:RoutingMode){
+   routeAbort.current?.abort()
+   const ac=new AbortController();routeAbort.current=ac
+   setRouteBusy(true);setRouteErr('');setNearestAccess(null)
+   fetchRoute(area.lat,area.lon,point.lat,point.lon,mode,ac.signal)
+    .then(r=>{if(!ac.signal.aborted)setActiveRoute(r)})
+    .catch(e=>{if(!ac.signal.aborted&&(e as Error)?.name!=='AbortError')setRouteErr((e as Error).message)})
+    .finally(()=>{if(!ac.signal.aborted)setRouteBusy(false)})
+ }
+ function loadNearestRoutes(mode:RoutingMode){
+   routeAbort.current?.abort()
+   const ac=new AbortController();routeAbort.current=ac
+   setRouteBusy(true);setRouteErr('');setActiveRoute(null)
+   fetchNearestAccess(area.lat,area.lon,mode,undefined,ac.signal)
+    .then(r=>{if(!ac.signal.aborted)setNearestAccess(r)})
+    .catch(e=>{if(!ac.signal.aborted&&(e as Error)?.name!=='AbortError')setRouteErr((e as Error).message)})
+    .finally(()=>{if(!ac.signal.aborted)setRouteBusy(false)})
+ }
  function changeTab(next:string){
    setTab(next);setPick(undefined);setFocused(undefined);setPlotMode(false);setMessage('')
+   setActiveRoute(null);setNearestAccess(null)
    if(next==='Flood & drainage'){setShowFlood(true);setShowDrains(true)}
    if(next==='Utilities & air')setShowWater(true)
  }
  function showFacility(point:Point){
    setFocused(point)
+   loadRouteTo(point,routeMode)
    document.getElementById('study-map')?.scrollIntoView({block:'nearest',behavior:'smooth'})
  }
+ function changeRouteMode(next:RoutingMode){
+   setRouteMode(next)
+   if(focused)loadRouteTo(focused,next)
+   else if(nearestAccess)loadNearestRoutes(next)
+ }
+ const mapRoutes:MapRoute[]=activeRoute?[
+   {coordinates:activeRoute.coordinates,color:activeRoute.is_fallback?'#c67d23':'#0a684f',dashed:activeRoute.is_fallback,
+    label:`${focused?.name||'Facility'} · ${activeRoute.is_fallback?`Straight-line ${distanceText(activeRoute.straight_line_distance_m)}`:`${distanceText(activeRoute.road_distance_m??undefined)} (${activeRoute.travel_time_min} min ${activeRoute.mode})`}`}
+ ]:nearestAccess?nearestAccess.facilities.filter(f=>f.found&&f.coordinates.length>=2).map((f,idx)=>({
+   coordinates:f.coordinates,color:f.is_fallback?'#c67d23':['#0a684f','#247fac','#725aa4','#b36a28','#934d78','#445575'][idx%6],dashed:f.is_fallback,
+   label:`${f.label}: ${f.name} · ${f.is_fallback?`Straight-line ${distanceText(f.straight_line_distance_m??undefined)}`:`${distanceText(f.road_distance_m??undefined)} (${f.travel_time_min} min)`}`
+ })):[]
+ const routePoints:Point[]=nearestAccess?nearestAccess.facilities.filter(f=>f.found&&f.lat!=null&&f.lon!=null).map(f=>({
+   name:f.name||f.label,category:f.category,lat:f.lat!,lon:f.lon!,address:f.address,metres:f.road_distance_m??f.straight_line_distance_m??undefined
+ })):[]
  return <div className="shell section">
  <a href="#/explore" className="back">← Explore Areas</a>
  <div className="dashboard-head"><div><p className="kicker">BENGALURU / HOME BUYER BRIEF</p><h1 className="page-title">{area.name}</h1>
@@ -100,9 +141,25 @@ export function BuyerDashboard({id,email,signIn}:{id:string;email:string;signIn:
  <div className="toolbar spread"><h2>Study map</h2><button className="secondary" onClick={()=>{setPlotMode(!plotMode);setPick(undefined)}}>{plotMode?'Cancel pin':'Assess a plot pin'}</button></div>
  {plotMode&&<p className="fine">Click the map or enter the plot coordinates. The report will recalculate around that point.</p>}
  <div className="checks"><label><input type="checkbox" checked={showFlood} onChange={e=>setShowFlood(e.target.checked)}/>Published flood points</label><label><input type="checkbox" checked={showDrains} onChange={e=>setShowDrains(e.target.checked)}/>Storm drains</label><label><input type="checkbox" checked={showWater} onChange={e=>setShowWater(e.target.checked)}/>BWSSB water lines</label></div>
- <GeoMap areas={[area]} details={[d]} points={tab==='Facilities'?filtered:tab==='Buyer brief'?d.points.filter(p=>priority.includes(p.category)).slice(0,35):[]}
-  flood={showFlood?civic.flood:[]} drains={[...(showDrains?civic.drains:[]),...(showWater?civic.water:[])]} issues={tab==='Community reports'?d.issues:[]} focused={focused}
-  pick={pick} onPick={plotMode||(tab==='Community reports'&&!!email)?(lat,lon)=>setPick([lat,lon]):undefined}/>
+ <div className="route-controls">
+  <div className="seg route-mode-seg" role="group" aria-label="Road routing mode">
+   {([['walk','Walk'],['drive','Drive'],['bicycle','Cycle']] as [RoutingMode,string][]).map(([m,lbl])=><button key={m} type="button" className={routeMode===m?'on':''} aria-pressed={routeMode===m} disabled={routeBusy} onClick={()=>changeRouteMode(m)}>{lbl}</button>)}
+  </div>
+  <button type="button" className="secondary" disabled={routeBusy} onClick={()=>loadNearestRoutes(routeMode)}>{routeBusy?'Routing…':'Nearest access routes'}</button>
+  {(activeRoute||nearestAccess)&&<button type="button" className="text-btn" onClick={()=>{setActiveRoute(null);setNearestAccess(null);setFocused(undefined)}}>Clear route</button>}
+ </div>
+ {routeErr&&<p role="alert" className="fine">{routeErr}</p>}
+ {(activeRoute||nearestAccess)&&<div className="route-status-bar">
+  <span className={'route-badge '+((activeRoute?.is_fallback||nearestAccess?.is_fallback)?'route-badge-fallback':'route-badge-network')} role="status">
+   <i className="ml-swatch" style={{background:(activeRoute?.is_fallback||nearestAccess?.is_fallback)?'#c67d23':'#0f7b58'}} aria-hidden="true"/>
+   {(activeRoute?.is_fallback||nearestAccess?.is_fallback)?'Straight-Line Fallback (Offline)':'Road Network (OSM/Valhalla)'}
+  </span>
+  {activeRoute&&<span className="fine">{activeRoute.is_fallback?`Straight-line ${distanceText(activeRoute.straight_line_distance_m)} · offline fallback (no travel time)`:`${distanceText(activeRoute.road_distance_m??undefined)} road · ${activeRoute.travel_time_min} min (${activeRoute.mode})${activeRoute.cached?' · cached':''}`}</span>}
+  {nearestAccess&&<span className="fine">{nearestAccess.facilities.filter(f=>f.found).length} nearest facilities routed ({nearestAccess.mode})</span>}
+ </div>}
+ <GeoMap areas={[area]} details={[d]} points={nearestAccess?routePoints:tab==='Facilities'?filtered:tab==='Buyer brief'?d.points.filter(p=>priority.includes(p.category)).slice(0,35):[]}
+  flood={showFlood?civic.flood:[]} drains={[...(showDrains?civic.drains:[]),...(showWater?civic.water:[])]} routes={mapRoutes} issues={tab==='Community reports'?d.issues:[]} focused={focused}
+  onPointSelect={p=>showFacility(p)} pick={pick} onPick={plotMode||(tab==='Community reports'&&!!email)?(lat,lon)=>setPick([lat,lon]):undefined}/>
  <p className="fine">Dashed circle shows the study radius. Orange points identify published flood and low-lying locations. Blue lines show drains. Teal lines show the BWSSB water network.</p>
  {plotMode&&<form className="stack plot-form" onSubmit={async ev=>{
    ev.preventDefault();const f=new FormData(ev.currentTarget);setBusy(true);setError('')
@@ -147,7 +204,7 @@ export function BuyerDashboard({id,email,signIn}:{id:string;email:string;signIn:
  {tab==='Utilities & air'&&<>
  <section className="panel"><h2>BWSSB water supply lines</h2>
  <p className="sub">Distance from the study point to the nearest segment in the simplified public pipeline map.</p>
- <dl><dt>Closest mapped water line</dt><dd>{distanceText(civic.water[0]?.metres)}</dd><dt>Property connection and supply</dt><dd>Ask BWSSB for connection status, then compare recent water and sewer bills with the seller's account.</dd></dl>
+ <dl><dt>Closest mapped water line</dt><dd>{distanceText(civic.water[0]?.metres)}</dd><dt>Property connection and supply</dt><dd><b>Unverified — requires BWSSB / site confirmation.</b> Ask BWSSB for connection status, supply schedule, and groundwater details, then compare recent bills with the seller's account.</dd></dl>
  <p className="fine"><a href={civic.water_url} target="_blank" rel="noreferrer">BWSSB water supply maps ↗</a></p></section>
  <section className="panel"><h2>Nearest air monitoring stations</h2><p className="sub">Historical CPCB and KSPCB readings. AQI varies by time and location.</p>
  {civic.air.map(a=><article className="directory-row" key={a.name}><div><small>{a.agency} · {a.observed}</small><h3>{a.name}</h3><p>AQI {a.aqi} at station</p></div><b className="distance">{distanceText(a.metres)}</b></article>)}

@@ -16,7 +16,7 @@ import re
 import httpx
 from sqlalchemy import select
 
-from . import db, grid, intel
+from . import db, grid, intel, ml, routing
 from .assessment import assess_point
 from .config import CONFIG
 
@@ -73,26 +73,151 @@ def intent(text):
         return "disadvantages"
     if re.search(r"business|opportunit|what (shop|store) ", t):
         return "opportunities"
+    if re.search(r"\bpopulation\b|\bdensity\b|\bgrowth\b|\bcensus\b|\bghs\b|\bdemograph", t):
+        return "population"
+    if re.search(r"\baccess\b|\broute\b|\brouting\b|\bcommute\b|\bwalk|\bdriv|\bmetro\b", t):
+        return "access"
     return "suitability"
 
 
-def _brief(a):
+def _detect_access_mode(question: str, context: dict | None = None) -> str:
+    t = question.lower()
+    if re.search(r"\bdriv|\bcar\b|\bauto\b", t):
+        return "drive"
+    if re.search(r"\bcycl|\bbik", t):
+        return "bicycle"
+    if context and context.get("mode") in ("walk", "drive", "bicycle"):
+        return context["mode"]
+    return "walk"
+
+
+def _ml_context_for_point(lat: float, lon: float, kind: str, category: str | None) -> dict:
+    pt = ml.get_point_ml_insights(lat, lon)
+    fs = ml.get_flood_susceptibility(lat, lon)
+    top_fs = fs["top_drivers"][0] if fs.get("top_drivers") else None
+    out = {
+        "cell_id": pt["cell_id"],
+        "distance_to_centroid_m": pt["distance_m"],
+        "archetype_model": "PCA+KMeans",
+        "archetype": pt["cluster_label"],
+        "outlier_model": "IsolationForest",
+        "is_outlier": pt["is_outlier"],
+        "anomaly_score": pt["anomaly_score"],
+        "outlier_reason": pt.get("reason"),
+        "flood_susceptibility_model": "XGBoost (Spatial Block CV + SHAP)",
+        "flood_susceptibility_pct": fs["probability_pct"],
+        "flood_susceptibility_band": fs["band"],
+        "flood_top_shap_driver": (
+            {
+                "label": top_fs["label"],
+                "value": top_fs["value"],
+                "shap_impact": top_fs["shap_impact"],
+                "direction": top_fs["direction"],
+            }
+            if top_fs
+            else None
+        ),
+        "flood_distinction_note": (
+            "Static spatial flood susceptibility model (not a real-time forecast); "
+            "strictly separate from historical BBMP/KSRSAC flood evidence."
+        ),
+    }
+    if kind == "commercial" and category:
+        gap = ml.get_commercial_gap(lat, lon, category)
+        out["commercial_market_gap"] = {
+            "model": "LightGBM (Spatial Block CV + SHAP)" if gap.get("supported") else None,
+            "supported": gap["supported"],
+            "status": gap["status"],
+            "category": gap.get("category"),
+            "mapped_category": gap.get("mapped_category"),
+            "proxy_type": gap.get("proxy_type"),
+            "expected_outlets_1km": gap.get("expected_outlets"),
+            "actual_outlets_1km": gap.get("actual_outlets"),
+            "residual_gap": gap.get("residual_gap"),
+            "residual_z": gap.get("residual_z"),
+            "top_shap_driver": gap["top_drivers"][0]["label"] if gap.get("top_drivers") else None,
+        }
+    return out
+
+
+def _access_context_for_point(lat: float, lon: float, mode: str = "walk") -> dict:
+    acc = routing.nearest_access(
+        lat,
+        lon,
+        mode=mode,
+        categories=["metro", "hospital", "bus_stop"],
+        allow_network=False,
+    )
+    return {
+        "mode": acc["mode"],
+        "routing_source": acc["routing_source"],
+        "is_fallback": acc["is_fallback"],
+        "status_label": acc["label"],
+        "note": acc["note"],
+        "facilities": [
+            {
+                "key": item["key"],
+                "label": item["label"],
+                "name": item["name"],
+                "straight_line_distance_m": item["straight_line_distance_m"],
+                "road_distance_m": item["road_distance_m"],
+                "travel_time_min": item["travel_time_min"],
+                "routing_source": item["routing_source"],
+            }
+            for item in acc["facilities"]
+            if item["found"]
+        ],
+    }
+
+
+def _population_context_for_assessment(a: dict) -> dict:
+    prov = a.get("population_provenance") or {}
+    ev_1k = (a.get("evidence", {}).get("population") or {}).get(1000, {})
+    matched = ev_1k.get("matched_footprint") or {}
+    f = a["features"]
+    return {
+        "available": prov.get("available", False),
+        "year": prov.get("year"),
+        "dataset_key": prov.get("dataset_key"),
+        "provenance_label": prov.get("provenance_label"),
+        "data_type": prov.get("data_type"),
+        "observed_vs_estimated": prov.get("observed_vs_estimated"),
+        "residents_1km": f.get("pop.r1000"),
+        "ward_density_km2": f.get("pop.density"),
+        "baseline_2011_label": prov.get("baseline_label"),
+        "census_2011_1km": matched.get("pop_2011") if matched else ev_1k.get("population_2011"),
+        "growth_2011_2025_pct": f.get("pop.growth_2011_2025"),
+        "growth_cagr_pct": f.get("pop.growth_cagr_2011_2025"),
+        "literacy_2011_pct": f.get("pop.literacy"),
+    }
+
+
+def _brief(a, category=None, access_mode="walk"):
     r = a["result"]
+    lat, lon = a["location"]["lat"], a["location"]["lon"]
+    sens = a.get("sensitivity_analysis") or {}
     return dict(name=a["location"]["name"], kind=a["kind"], category=r.get("category_name"),
                 score=a["score"], risk_adjusted=a["risk_adjusted"]["score"], cap_reason=a["risk_adjusted"]["reason"],
                 band=a["band"]["label"], confidence=a["confidence"]["score"], coverage=r["coverage"],
+                sensitivity=dict(min_score=sens.get("min_score"), max_score=sens.get("max_score"),
+                                 max_delta=sens.get("max_delta")),
                 parameters={p["name"]: p["score"] for p in r["parameters"]},
                 insufficient=[p["name"] for p in r["parameters"] if p["score"] is None],
                 risks={i["name"]: i["level"] for i in a["risk"]["items"] if i["available"]},
                 positives=[p["name"] for p in a["explanation"]["positives"]],
                 negatives=[p["name"] for p in a["explanation"]["negatives"]],
-                improvements=[dict(change=i["change"], delta=i["delta"]) for i in a["explanation"]["improvements"] if i["change"]])
+                improvements=[dict(change=i["change"], delta=i["delta"]) for i in a["explanation"]["improvements"] if i["change"]],
+                population=_population_context_for_assessment(a),
+                ml_insights=_ml_context_for_point(lat, lon, a["kind"], category),
+                access=_access_context_for_point(lat, lon, mode=access_mode),
+                water_infrastructure=a.get("water_infrastructure"))
 
 
 def build_facts(conn, question, context=None):
     context = context or {}
     kind_hint = context.get("kind")
     category = find_category(question) or context.get("category")
+    access_mode = _detect_access_mode(question, context)
     locs = find_locations(conn, question)
     if not locs and context.get("lat") is not None:
         locs = [dict(name=context.get("name") or "Selected location", lat=float(context["lat"]), lon=float(context["lon"]))]
@@ -117,18 +242,91 @@ def build_facts(conn, question, context=None):
     elif not locs:
         facts["error"] = "No location found. Name a Bengaluru locality or select one on the map."
     elif it == "compare" and len(locs) >= 2:
+        cat_use = category or "other"
         facts["comparison"] = [_brief(assess_point(l["lat"], l["lon"], "commercial" if commercial else "residential",
-                                                   category or "other", name=l["name"])) for l in locs]
+                                                   cat_use, name=l["name"]),
+                                      category=cat_use if commercial else None, access_mode=access_mode)
+                               for l in locs]
     elif it == "opportunities":
         o = intel.opportunities(locs[0]["lat"], locs[0]["lon"])
         facts["opportunities"] = [dict(name=r["name"], score=r["risk_adjusted"], opportunity=r["opportunity"]["score"],
                                        competition=r["competition"]["level"]) for r in o["top"]]
         facts["not_ranked"] = [r["name"] for r in o["insufficient"]]
+        facts["ml_insights"] = _ml_context_for_point(locs[0]["lat"], locs[0]["lon"], "commercial", category or "restaurant")
     else:
         l = locs[0]
-        facts["assessment"] = _brief(assess_point(l["lat"], l["lon"], "commercial" if commercial else "residential",
-                                                  category or "other", name=l["name"]))
+        cat_use = category or "other"
+        facts["assessment"] = _brief(
+            assess_point(l["lat"], l["lon"], "commercial" if commercial else "residential", cat_use, name=l["name"]),
+            category=cat_use if commercial else None,
+            access_mode=access_mode,
+        )
     return facts
+
+
+def _pop_summary_text(pop: dict) -> str:
+    if not pop or not pop.get("available"):
+        return "Population data is unavailable outside dataset coverage."
+    parts = []
+    if pop.get("residents_1km") is not None:
+        parts.append(
+            f"Population: {pop['residents_1km']:,} residents within 1 km "
+            f"({pop.get('provenance_label')} — estimated gridded data, distinct from {pop.get('baseline_2011_label')})"
+        )
+    if pop.get("growth_2011_2025_pct") is not None:
+        g = pop["growth_2011_2025_pct"]
+        parts.append(f"matched-footprint 2011–2025 change {'+' if g > 0 else ''}{g}%")
+    if pop.get("literacy_2011_pct") is not None:
+        parts.append(f"Census 2011 literacy {pop['literacy_2011_pct']}%")
+    return "; ".join(parts) + "." if parts else ""
+
+
+def _ml_summary_text(ml_info: dict) -> str:
+    if not ml_info:
+        return ""
+    out_txt = (
+        f"outlier ({ml_info['outlier_reason']})"
+        if ml_info.get("is_outlier") and ml_info.get("outlier_reason")
+        else ("flagged outlier" if ml_info.get("is_outlier") else "typical profile")
+    )
+    drv = ml_info.get("flood_top_shap_driver")
+    drv_txt = f", top SHAP driver: {drv['label']}" if drv else ""
+    parts = [
+        f"ML cell {ml_info['cell_id']}: PCA+KMeans archetype '{ml_info['archetype']}', IsolationForest {out_txt}",
+        f"XGBoost Flood Susceptibility {ml_info['flood_susceptibility_pct']}% ({ml_info['flood_susceptibility_band']}{drv_txt}; static model, distinct from historical BBMP flood records and not a forecast)",
+    ]
+    gap = ml_info.get("commercial_market_gap")
+    if gap:
+        if gap.get("supported"):
+            parts.append(
+                f"LightGBM Market-Gap ({gap['mapped_category']}): {gap['status']} "
+                f"(expected {gap['expected_outlets_1km']} vs mapped {gap['actual_outlets_1km']} within 1 km)"
+            )
+        else:
+            parts.append(f"LightGBM Market-Gap: unsupported for {gap.get('category')}")
+    return ". ".join(parts) + "."
+
+
+def _access_summary_text(acc: dict) -> str:
+    if not acc:
+        return ""
+    facs = acc.get("facilities") or []
+    mode = acc.get("mode", "walk")
+    if not acc.get("is_fallback"):
+        top = ", ".join(
+            f"{f['label']} ({f['name']}: {f['road_distance_m']} m, {f['travel_time_min']} min)"
+            for f in facs[:2]
+        )
+        return f"Access ({mode}, OSM/Valhalla road network): {top}." if top else f"Access ({mode}, OSM/Valhalla road network)."
+    top = ", ".join(
+        f"{f['label']} ({f['name']}: {f['straight_line_distance_m']} m straight-line)"
+        for f in facs[:2]
+    )
+    return (
+        f"Access ({mode}, straight-line fallback — Valhalla offline, no road travel time): {top}."
+        if top
+        else f"Access ({mode}, straight-line fallback — Valhalla offline, no road travel time)."
+    )
 
 
 def template_answer(facts):
@@ -148,8 +346,21 @@ def template_answer(facts):
         return "Best-scoring grid cells:\n" + "\n".join(f"- {r['ward']} (cell {r['cell']}): {r['score']}/10" for r in facts["best_cells"])
     if "comparison" in facts:
         rows = sorted(facts["comparison"], key=lambda a: -(a["risk_adjusted"] or -1))
-        lines = [f"- {a['name']}: {a['risk_adjusted']}/10 risk-adjusted ({a['score']}/10 before risk), data confidence {a['confidence']}/10"
-                 for a in rows]
+        lines = []
+        for a in rows:
+            pop = a.get("population") or {}
+            ml_info = a.get("ml_insights") or {}
+            extra = []
+            if pop.get("residents_1km") is not None:
+                extra.append(f"GHS-POP 2025 est. {pop['residents_1km']:,} within 1 km")
+            if ml_info.get("archetype"):
+                extra.append(f"archetype {ml_info['archetype']}")
+            if ml_info.get("flood_susceptibility_pct") is not None:
+                extra.append(f"ML flood susceptibility {ml_info['flood_susceptibility_pct']}%")
+            lines.append(
+                f"- {a['name']}: {a['risk_adjusted']}/10 risk-adjusted ({a['score']}/10 before risk), data confidence {a['confidence']}/10"
+                + (f" · {'; '.join(extra)}" if extra else "")
+            )
         return f"{rows[0]['name']} rates highest" + (f" for a {rows[0]['category'].lower()}" if rows[0]["category"] else "") + ".\n" + "\n".join(lines)
     if "opportunities" in facts:
         txt = "Best-suited business categories here (out of 10):\n" + "\n".join(
@@ -170,19 +381,28 @@ def template_answer(facts):
         body = ("Weakest factors: " + ", ".join(f"{k} {v}/10" for k, v in weak.items()) + "." if weak
                 else "No factor scores below 5/10.")
         if risks:
-            body += " Risk screening: " + ", ".join(f"{k.lower()} {v.lower()}" for k, v in risks.items()) + "."
+            body += " Historical/proximity risk screening: " + ", ".join(f"{k.lower()} {v.lower()}" for k, v in risks.items()) + "."
     elif it == "improve":
         body = "Simulated improvements (same model, hypothetical): " + "; ".join(
             f"{i['change']} → {'+' if (i['delta'] or 0) > 0 else ''}{i['delta']}" for i in a["improvements"]) + "." if a["improvements"] \
             else "No single-site change in the model would raise the score noticeably."
+    elif it == "population":
+        body = _pop_summary_text(a.get("population") or {})
+    elif it == "access":
+        body = _access_summary_text(a.get("access") or {})
     else:
         body = ("Strengths: " + ", ".join(f"{k} {v}/10" for k, v in strong.items()) + ". " if strong else "") + \
                ("Weaknesses: " + ", ".join(f"{k} {v}/10" for k, v in weak.items()) + "." if weak else "")
         if risks:
-            body += " Risk screening: " + ", ".join(f"{k.lower()} {v.lower()}" for k, v in risks.items()) + "."
+            body += " Historical/proximity risk screening: " + ", ".join(f"{k.lower()} {v.lower()}" for k, v in risks.items()) + "."
     if a["insufficient"]:
         body += " Not scored for lack of data: " + ", ".join(a["insufficient"]) + "."
-    return head + "\n" + body
+    extra_lines = [line for line in (
+        _pop_summary_text(a.get("population") or {}) if it != "population" else "",
+        _ml_summary_text(a.get("ml_insights") or {}),
+        _access_summary_text(a.get("access") or {}) if it != "access" else "",
+    ) if line]
+    return "\n".join([head, body, *extra_lines])
 
 
 def _numbers(text):
@@ -199,7 +419,10 @@ def grounded(reply, facts):
 SYSTEM = ("You are UrbanLens AI for Bengaluru location decisions. Answer ONLY from the JSON facts provided. "
           "All ratings are out of 10. Do not introduce any number, place, facility count, population, prediction "
           "or business outcome that is not in the facts. If the facts lack something, say it is unavailable. "
-          "Mention that risk is proximity screening, not a forecast, when you discuss risk. Be concise (under 150 words).")
+          "Distinguish estimated GHS-POP 2025 gridded population from the official 2011 census baseline, "
+          "distinguish XGBoost spatial flood susceptibility from historical BBMP flood records (noting no real-time "
+          "forecast exists), and note whether access distances come from Valhalla road networks or straight-line "
+          "fallback. Mention that risk is proximity screening, not a forecast, when you discuss risk. Be concise (under 180 words).")
 
 
 def llm(question, facts):

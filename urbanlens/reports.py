@@ -129,10 +129,11 @@ def assessment_pdf(a):
     if a["kind"] == "commercial":
         r = a["result"]
         o = r["opportunity"]
+        pop_yr = (a.get("population_provenance") or {}).get("year") or 2025
         story.append(table([["Business category", r["category_name"]],
                             ["Market opportunity indicator", f"{fmt(o['score'], '/10')} · {o['label']}"],
                             ["Competition level", r["competition_level"]["note"]],
-                            ["Customer catchment (Census 2011)", f"{fmt(a['features'].get('pop.r1000'))} residents within 1 km"]],
+                            [f"Customer catchment ({pop_yr})", f"{fmt(a['features'].get('pop.r1000'))} residents within 1 km"]],
                            [60 * mm, 120 * mm], header=False))
         story.append(P(o["note"], SMALL))
         comp = a.get("competitors_nearby", {})

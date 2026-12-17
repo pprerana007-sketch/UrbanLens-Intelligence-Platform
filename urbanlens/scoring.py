@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from copy import deepcopy
+from datetime import datetime, timezone
 
 from .config import CONFIG
 
@@ -109,6 +110,7 @@ def aggregate(params: list[dict], weights: dict[str, float]) -> dict:
     nominal = sum(weights.get(p["key"], 0) for p in params)
     overall = sum(weights[p["key"]] * p["score"] for p in scored) / wsum if wsum else None
     coverage = sum(weights.get(p["key"], 0) * p["coverage"] * (p["score"] is not None) for p in params) / nominal if nominal else 0
+    raw_scores = {p["key"]: p["score"] for p in params}
     for p in params:
         w = weights.get(p["key"], 0)
         p["weight"] = w
@@ -117,19 +119,150 @@ def aggregate(params: list[dict], weights: dict[str, float]) -> dict:
         p["points_lost"] = rnd(p["effective_weight"] / 100 * (10 - p["score"])) if p["score"] is not None else None
         p["score"] = rnd(p["score"])
         p["band"] = band(p["score"])
-    return dict(score=rnd(overall), band=band(rnd(overall)), coverage=round(coverage, 3),
-                provisional=coverage < PROVISIONAL, parameters=params,
-                scored=[p["key"] for p in scored], insufficient=[p["key"] for p in params if p["score"] is None])
+    out = dict(score=rnd(overall), band=band(rnd(overall)), coverage=round(coverage, 3),
+               provisional=coverage < PROVISIONAL, parameters=params,
+               scored=[p["key"] for p in scored], insufficient=[p["key"] for p in params if p["score"] is None])
+    out["_raw_scores"] = raw_scores
+    return out
+
+
+def sensitivity_analysis(
+    result: dict,
+    cfg=CONFIG,
+    raw_scores: dict[str, float | None] | None = None,
+    assessed_at: str | None = None,
+) -> dict:
+    """Compute ±10% weight perturbation sensitivity and indicator transparency."""
+    params = result["parameters"]
+    score_map = raw_scores if raw_scores is not None else {p["key"]: p["score"] for p in params}
+    scored = [p for p in params if score_map.get(p["key"]) is not None and p["weight"] > 0]
+    w_map = {p["key"]: float(p["weight"]) for p in scored}
+    w_total = sum(w_map.values())
+
+    weight_rows = [
+        {
+            "key": p["key"],
+            "name": p["name"],
+            "baseline_weight": round(float(p["weight"]), 2),
+            "effective_weight": round(float(p["effective_weight"]), 2),
+            "weight_delta": round(float(p["effective_weight"]) - float(p["weight"]), 2),
+            "scored": p["score"] is not None,
+            "score": p["score"],
+            "coverage": p["coverage"],
+        }
+        for p in params
+    ]
+
+    impacts = []
+    if scored and w_total > 0 and result["score"] is not None:
+        base_raw = sum(w_map[k] * float(score_map[k]) for k in w_map) / w_total
+        all_raws = [base_raw]
+        for p in scored:
+            k = p["key"]
+            wk = w_map[k]
+            sk = float(score_map[k])
+            rest_sum = sum(w_map[o] * float(score_map[o]) for o in w_map if o != k)
+            rest_w = w_total - wk
+            minus_raw = (0.9 * wk * sk + rest_sum) / (0.9 * wk + rest_w)
+            plus_raw = (1.1 * wk * sk + rest_sum) / (1.1 * wk + rest_w)
+            all_raws.extend((minus_raw, plus_raw))
+            impacts.append({
+                "key": k,
+                "name": p["name"],
+                "effective_weight": round(float(p["effective_weight"]), 2),
+                "minus_10_score": rnd(minus_raw),
+                "plus_10_score": rnd(plus_raw),
+                "swing": round(abs(plus_raw - minus_raw), 2),
+            })
+        min_raw = min(all_raws)
+        max_raw = max(all_raws)
+        min_score = rnd(min_raw)
+        max_score = rnd(max_raw)
+        if raw_scores is None:
+            min_score = min(result["score"], min_score)
+            max_score = max(result["score"], max_score)
+            ref = float(result["score"])
+        else:
+            ref = base_raw
+        max_delta = round(max(abs(max_raw - ref), abs(ref - min_raw)), 2)
+    else:
+        min_score = None
+        max_score = None
+        max_delta = None
+
+    avail_inds = []
+    missing_inds = []
+    for p in params:
+        for ind in p["indicators"]:
+            if ind["available"] and ind["score"] is not None:
+                avail_inds.append({
+                    "feature": ind["feature"],
+                    "label": ind["label"],
+                    "parameter": p["name"],
+                    "parameter_key": p["key"],
+                    "value": ind["value"],
+                    "unit": ind.get("unit", ""),
+                    "score": ind["score"],
+                    "weight": round(float(ind["weight"]), 3),
+                    "_impact_rank": float(p["effective_weight"]) * float(ind.get("weight_share", 0)),
+                })
+            else:
+                missing_inds.append({
+                    "feature": ind["feature"],
+                    "label": ind["label"],
+                    "parameter": p["name"],
+                    "parameter_key": p["key"],
+                    "parameter_status": p["status"],
+                })
+
+    pos_inds = [
+        {k: v for k, v in item.items() if k != "_impact_rank"}
+        for item in sorted(
+            (x for x in avail_inds if x["score"] >= 7.0),
+            key=lambda x: (-x["score"], -x["_impact_rank"], x["label"]),
+        )[:5]
+    ]
+    neg_inds = [
+        {k: v for k, v in item.items() if k != "_impact_rank"}
+        for item in sorted(
+            (x for x in avail_inds if x["score"] < 5.0),
+            key=lambda x: (x["score"], -x["_impact_rank"], x["label"]),
+        )[:5]
+    ]
+
+    return {
+        "scoring_version": cfg["version"],
+        "assessed_at": assessed_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "perturbation_pct": 10,
+        "baseline_score": result["score"],
+        "min_score": min_score,
+        "max_score": max_score,
+        "max_delta": max_delta,
+        "baseline_weight_sum": round(sum(r["baseline_weight"] for r in weight_rows), 2),
+        "effective_weight_sum": round(sum(r["effective_weight"] for r in weight_rows), 2),
+        "weights": weight_rows,
+        "parameter_impacts": impacts,
+        "strongest_positive_indicators": pos_inds,
+        "strongest_negative_indicators": neg_inds,
+        "missing_indicators": missing_inds,
+        "confidence_separation_note": (
+            "Weight sensitivity reflects only how parameter weighting affects the suitability score "
+            "from available indicators. Data Confidence is computed and reported separately."
+        ),
+    }
 
 
 # ---------- residential ------------------------------------------------------------
 
-def residential(features: dict, weights: dict | None = None, cfg=CONFIG) -> dict:
+def residential(features: dict, weights: dict | None = None, cfg=CONFIG, include_sensitivity: bool = False) -> dict:
     specs = cfg["residential"]["parameters"]
     params = [score_parameter(s, features) for s in specs]
     w = dict(weights) if weights else {s["key"]: s["weight"] for s in specs}
     out = aggregate(params, w)
+    raw_scores = out.pop("_raw_scores")
     out.update(kind="residential", label=cfg["residential"]["label"], weights=w)
+    if include_sensitivity:
+        out["sensitivity_analysis"] = sensitivity_analysis(out, cfg=cfg, raw_scores=raw_scores)
     return out
 
 
@@ -142,7 +275,13 @@ def category_config(key: str, cfg=CONFIG) -> dict:
     return dict(cats[key], key=key)
 
 
-def commercial(features: dict, category: str = "other", weights: dict | None = None, cfg=CONFIG) -> dict:
+def commercial(
+    features: dict,
+    category: str = "other",
+    weights: dict | None = None,
+    cfg=CONFIG,
+    include_sensitivity: bool = False,
+) -> dict:
     from .features import category_features
     cat = category_config(category, cfg)
     feats = dict(features)
@@ -150,6 +289,7 @@ def commercial(features: dict, category: str = "other", weights: dict | None = N
     params = [score_parameter(s, feats, cat) for s in cfg["commercial"]["parameters"]]
     w = dict(weights) if weights else dict(cat["weights"])
     out = aggregate(params, w)
+    raw_scores = out.pop("_raw_scores")
     out.update(kind="commercial", label=cfg["commercial"]["label"], category=category,
                category_name=cat["name"], weights=w, category_features={k: feats[k] for k in
                ("comp.count", "comp.pop_per_outlet", "comp.nearest", "anchor.n500")},
@@ -157,6 +297,8 @@ def commercial(features: dict, category: str = "other", weights: dict | None = N
                competitor_radius=cat["competitor_radius"], notes=cat.get("notes"))
     out["opportunity"] = opportunity(feats, out, cat)
     out["competition_level"] = competition_level(feats, cat)
+    if include_sensitivity:
+        out["sensitivity_analysis"] = sensitivity_analysis(out, cfg=cfg, raw_scores=raw_scores)
     return out
 
 
@@ -191,7 +333,7 @@ def opportunity(feats: dict, result: dict, cat: dict) -> dict:
     return dict(score=rnd(score), label=label + " analytical opportunity",
                 components=dict(demand=demand, competition=comp, access_gate=round(access_gate, 2),
                                 risk_gate=round(risk_gate, 2)),
-                note="Indicator of potential under-representation relative to Census 2011 population. Not proven unmet demand.")
+                note="Indicator of potential under-representation relative to Copernicus GHS-POP 2025 population. Not proven unmet demand.")
 
 
 def apply_preferences(base: dict, importance: dict[str, float]) -> dict:

@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useMemo,useRef,useState,ReactNode} from 'react'
 import {BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,Cell,CartesianGrid,ReferenceLine} from 'recharts'
-import {api,Area,city} from '../model'
+import {api,Area,city,DueDiligenceChecklist,MLCommercialGap,MLFloodSusceptibility,MLShapDriver,MLSimilarCell,PopulationProvenance,RoutingMode,RoutingSource,SensitivityAnalysis,WaterInfrastructureStatus} from '../model'
 
 // ---------- types ---------------------------------------------------------------
 export type Indicator={feature:string;label:string;unit:string;value:number|null;score:number|null;weight:number;available:boolean}
@@ -11,7 +11,7 @@ export type Conf={score:number|null;level:string;parameters:{key:string;name:str
 export type Result={score:number|null;band:{label:string;tone:string};coverage:number;provisional:boolean;parameters:Param[];insufficient:string[];label:string;kind:string;category?:string;category_name?:string;opportunity?:{score:number|null;label:string;note:string;components?:Record<string,number>};competition_level?:{level:string;count:number|null;note:string};category_features?:Record<string,number|null>;notes?:string|null}
 export type Explanation={summary:string;positives:{key:string;name:string;score:number;strongest:string|null}[];negatives:{key:string;name:string;score:number;weakest:string|null}[];insufficient:{key:string;name:string;missing:string[]}[];partial:{key:string;name:string;missing:string[]}[];improvements:{key:string;name:string;change:string|null;delta:number|null;note:string}[];contributions:{key:string;name:string;contribution:number|null;points_lost:number|null;score:number|null;weight:number;effective_weight:number}[];method:string}
 export type Near={category:string;name:string;metres:number;lat:number;lon:number;address?:string}
-export type Assessment={location:{lat:number;lon:number;name:string;ward:{name:string;number:string;corporation:string}|null;census_ward:{ward_no:number;name:string}|null};kind:string;result:Result;score:number|null;band:{label:string;tone:string};risk:Risk;risk_adjusted:{score:number|null;capped:boolean;reason:string|null;cap:number|null};confidence:Conf;explanation:Explanation;precautions:string[];nearby:Near[];evidence:{flood:{name:string;category:string;metres:number;lat:number;lon:number}[];air:any;population:any};features:Record<string,number|null>;live:{used:boolean};competitors_nearby?:{competitors:Near[];complementary:Near[]}}
+export type Assessment={location:{lat:number;lon:number;name:string;ward:{name:string;number:string;corporation:string}|null;census_ward:{ward_no:number;name:string}|null};kind:string;result:Result;score:number|null;band:{label:string;tone:string};risk:Risk;risk_adjusted:{score:number|null;capped:boolean;reason:string|null;cap:number|null};confidence:Conf;explanation:Explanation;sensitivity_analysis?:SensitivityAnalysis;water_infrastructure?:WaterInfrastructureStatus;config_version?:string;assessed_at?:string;precautions:string[];nearby:Near[];evidence:{flood:{name:string;category:string;metres:number;lat:number;lon:number}[];air:any;population:any;population_provenance?:PopulationProvenance};population_provenance?:PopulationProvenance;features:Record<string,number|null>;live:{used:boolean};competitors_nearby?:{competitors:Near[];complementary:Near[]}}
 export type Category={key:string;name:string;weights:Record<string,number>;competitors:string[];complementary:string[];notes:string|null}
 export type ScoringConfig={version:string;bands:{min:number;label:string}[];residential:{key:string;name:string;weight:number}[];commercial:{key:string;name:string}[];categories:Category[];risk_levels:string[];scenario_types:Record<string,{kind:string;label:string}>;grid_layers:Record<string,string>;grid_cell_m:number}
 export type Point={lat:number;lon:number;name:string}
@@ -34,9 +34,16 @@ export const q=(p:Point,extra='')=>`lat=${p.lat}&lon=${p.lon}&name=${encodeURICo
 
 export function useApi<T>(path:string|null){
  const [data,setData]=useState<T|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false)
- useEffect(()=>{if(!path){setData(null);return}let live=true;setLoading(true);setError('')
-  api<T>(path).then(d=>{if(live)setData(d)}).catch(e=>{if(live){setError(e.message);setData(null)}}).finally(()=>{if(live)setLoading(false)})
-  return()=>{live=false}},[path])
+ useEffect(()=>{
+  if(!path){setData(null);setError('');setLoading(false);return}
+  const ac=new AbortController()
+  setLoading(true);setError('')
+  api<T>(path,'GET',undefined,ac.signal)
+   .then(d=>{if(!ac.signal.aborted)setData(d)})
+   .catch(e=>{if(!ac.signal.aborted&&(e as Error)?.name!=='AbortError'){setError((e as Error).message);setData(null)}})
+   .finally(()=>{if(!ac.signal.aborted)setLoading(false)})
+  return()=>ac.abort()
+ },[path])
  return {data,error,loading}
 }
 
@@ -118,11 +125,317 @@ export function ConfidencePanel({c}:{c:Conf}){
  </Card>
 }
 
+export function ScoringTransparencyPanel({s,confidenceScore}:{s?:SensitivityAnalysis;confidenceScore?:number|null}){
+ if(!s)return null
+ const impactMap=new Map(s.parameter_impacts.map(i=>[i.key,i]))
+ return <details className="panel transparency-details">
+  <summary>
+   <span className="disclosure-title">Scoring Transparency &amp; Sensitivity</span>
+   <span className="disclosure-meta">
+    v{s.scoring_version} · ±{s.perturbation_pct}% weight range {s.min_score!=null?`${ten(s.min_score)}–${ten(s.max_score)}/10`:'—'}
+    {s.max_delta!=null?` (max Δ ±${s.max_delta.toFixed(2)})`:''}
+   </span>
+  </summary>
+  <div className="transparency-body">
+   <div className="terrain-strip">
+    <div><small>SCORING VERSION</small><b>v{s.scoring_version}</b></div>
+    <div><small>ASSESSED (UTC)</small><b>{new Date(s.assessed_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'})} UTC</b></div>
+    <div><small>±{s.perturbation_pct}% WEIGHT RANGE</small><b>{s.min_score!=null?`${ten(s.min_score)} – ${ten(s.max_score)}/10`:'—'}</b></div>
+    <div><small>DATA CONFIDENCE (SEPARATE)</small><b>{ten(confidenceScore)}/10</b></div>
+   </div>
+   <div className="table-wrap" tabIndex={0} role="region" aria-label="Effective parameter weights and ±10% sensitivity">
+    <table>
+     <caption className="visually-hidden">Configured baseline weights vs missing-data renormalised effective weights</caption>
+     <thead>
+      <tr>
+       <th scope="col">Parameter</th>
+       <th scope="col">Baseline</th>
+       <th scope="col">Effective</th>
+       <th scope="col">Score</th>
+       <th scope="col">±{s.perturbation_pct}% range</th>
+      </tr>
+     </thead>
+     <tbody>
+      {s.weights.map(w=>{
+       const imp=impactMap.get(w.key)
+       return <tr key={w.key}>
+        <th scope="row">{w.name}</th>
+        <td>{w.baseline_weight}%</td>
+        <td>{w.scored?`${w.effective_weight}%`:'0% (excluded)'}</td>
+        <td>{w.score!=null?`${ten(w.score)}/10`:'insufficient'}</td>
+        <td>{imp?`${ten(imp.minus_10_score)} – ${ten(imp.plus_10_score)}`:'—'}</td>
+       </tr>
+      })}
+     </tbody>
+    </table>
+   </div>
+   <p className="fine">Effective weights sum to {s.effective_weight_sum}% across scored parameters (baseline {s.baseline_weight_sum}%).</p>
+   <div className="two-col">
+    <div>
+     <h3>Strongest positive indicators</h3>
+     {s.strongest_positive_indicators.length
+      ?<ul className="facts good">{s.strongest_positive_indicators.map(i=><li key={i.feature}><b>{i.label} ({ten(i.score)}/10)</b><span>{i.parameter} · {fmtValue(i.value??null,i.unit||'')}</span></li>)}</ul>
+      :<p className="muted">No individual indicator scores 7.0 or above.</p>}
+    </div>
+    <div>
+     <h3>Strongest negative indicators</h3>
+     {s.strongest_negative_indicators.length
+      ?<ul className="facts bad">{s.strongest_negative_indicators.map(i=><li key={i.feature}><b>{i.label} ({ten(i.score)}/10)</b><span>{i.parameter} · {fmtValue(i.value??null,i.unit||'')}</span></li>)}</ul>
+      :<p className="muted">No individual indicator scores below 5.0.</p>}
+    </div>
+   </div>
+   {s.missing_indicators.length>0&&<>
+    <h3>Missing indicators (excluded, never counted as zero)</h3>
+    <ul className="facts">{s.missing_indicators.map(i=><li key={i.feature}><b>{i.label}</b><span>{i.parameter} ({i.parameter_status})</span></li>)}</ul>
+   </>}
+   <p className="fine">{s.confidence_separation_note}</p>
+  </div>
+ </details>
+}
+
+export function WaterInfrastructureCard({water}:{water?:WaterInfrastructureStatus}){
+ if(!water)return null
+ return <Card title="Water Infrastructure: Mapped Proximity vs Verified Supply" sub="Distinguishes simplified BWSSB pipeline geometry from verified household water connections.">
+  <div className="water-grid">
+   <div className="water-item">
+    <div className="water-item-head">
+     <b>Mapped BWSSB Pipeline Proximity</b>
+     <span className="status-badge status-active">Proximity Screening</span>
+    </div>
+    <p>{water.mapped_pipeline_status}</p>
+   </div>
+   <div className="water-item">
+    <div className="water-item-head">
+     <b>Household Water Supply / Connection</b>
+     <span className="status-badge status-unverified">{water.household_connection_status}</span>
+    </div>
+    <p>Supply schedule: <b>{water.supply_schedule_status}</b> · Groundwater: <b>{water.groundwater_status}</b></p>
+   </div>
+  </div>
+  <p className="warn ml-notice-box">{water.note} <a href={water.official_portal} target="_blank" rel="noreferrer">BWSSB official portal ↗</a></p>
+ </Card>
+}
+
+export function DueDiligenceCard({lat,lon}:{lat:number;lon:number}){
+ const {data,error,loading}=useApi<DueDiligenceChecklist>(`/due-diligence/checklist?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`)
+ return <Card title="Property Due-Diligence Checklist" sub="UrbanLens does NOT verify legal ownership, title clearance, khata authenticity, zoning, or building approvals.">
+  {loading&&<p className="fine">Loading property due-diligence checklist…</p>}
+  {error&&<ErrorBox>{error}</ErrorBox>}
+  {data&&<>
+   <p className="warn">{data.disclaimer}</p>
+   <ul className="dd-list">
+    {data.items.map(item=><li key={item.key} className="dd-item">
+     <div className="dd-head">
+      <div>
+       <b>{item.title}</b>
+       <small>{item.authority}</small>
+      </div>
+      <span className="status-badge status-manual">{item.status}</span>
+     </div>
+     <p>{item.guidance}</p>
+     <a href={item.url} target="_blank" rel="noreferrer">Open {item.authority} ↗</a>
+    </li>)}
+   </ul>
+  </>}
+ </Card>
+}
+
+// ---------- ML shared badges & widgets ------------------------------------------------
+const CLUSTER_PALETTE=[
+ {swatch:'#4d7084',bg:'#edf2f5',border:'#c3d3dc',text:'#243b4a'},
+ {swatch:'#236bc4',bg:'#eaf2fc',border:'#bdd5f4',text:'#144278'},
+ {swatch:'#0f7b58',bg:'#e5f4ec',border:'#b3dec7',text:'#084e38'},
+ {swatch:'#cb651c',bg:'#fdf1e6',border:'#f0cba8',text:'#7d3b0b'},
+ {swatch:'#725aa4',bg:'#f1eef8',border:'#d2c8e8',text:'#3e2d68'},
+ {swatch:'#167b45',bg:'#eaf6ee',border:'#bcdccd',text:'#0b4d2a'},
+]
+export const ML_OUTLIER_COLOR='#c23628'
+export function mlClusterStyle(clusterId:number){
+ return CLUSTER_PALETTE[Math.abs(clusterId)%CLUSTER_PALETTE.length]
+}
+
+export function ClusterBadge({clusterId,label}:{clusterId:number;label:string}){
+ const st=mlClusterStyle(clusterId)
+ return <span className="ml-badge" style={{background:st.bg,borderColor:st.border,color:st.text}}>
+  <i className="ml-swatch" style={{background:st.swatch}} aria-hidden="true"/>{label}
+ </span>
+}
+
+export function OutlierBadge({isOutlier,anomalyScore}:{isOutlier:boolean;anomalyScore?:number|null}){
+ const scoreText=anomalyScore!=null?` · anomaly ${anomalyScore.toFixed(4)}`:''
+ if(isOutlier){
+  return <span className="ml-badge ml-badge-outlier">
+   <i className="ml-swatch" style={{background:ML_OUTLIER_COLOR}} aria-hidden="true"/>Flagged outlier{scoreText}
+  </span>
+ }
+ return <span className="ml-badge ml-badge-normal">Typical profile{scoreText}</span>
+}
+
+export function SimilarCellsList({cells,activeCellId,onSelect,note}:{cells:MLSimilarCell[];activeCellId?:string;onSelect?:(cell:MLSimilarCell)=>void;note?:string}){
+ if(!cells.length)return <p className="muted">No similar cells returned.</p>
+ return <div className="ml-sim-list">
+  {note&&<p className="fine">{note}</p>}
+  <ul>
+   {cells.map(c=>{
+    const pct=Math.max(0,Math.min(100,c.similarity*100))
+    const active=activeCellId===c.cell_id
+    return <li key={c.cell_id} className={active?'active':''}>
+     {onSelect?<button type="button" className="ml-sim-btn" onClick={()=>onSelect(c)}>
+      <div className="ml-sim-main"><b>{c.ward}</b><small>Cell {c.cell_id} · {c.corporation}</small></div>
+      <div className="ml-sim-score"><span>{pct.toFixed(1)}% match</span><div className="meter" aria-hidden="true"><i style={{width:pct+'%',background:'#0f7b58'}}/></div></div>
+     </button>:<div className="ml-sim-row">
+      <div className="ml-sim-main"><b>{c.ward}</b><small>Cell {c.cell_id} · {c.corporation}</small></div>
+      <div className="ml-sim-score"><span>{pct.toFixed(1)}% match</span><div className="meter" aria-hidden="true"><i style={{width:pct+'%',background:'#0f7b58'}}/></div></div>
+     </div>}
+    </li>
+   })}
+  </ul>
+ </div>
+}
+
+// ---------- Routing & Population Provenance shared widgets ----------------------------
+export function RoutingModeSelector({mode,onChange,disabled}:{mode:RoutingMode;onChange:(m:RoutingMode)=>void;disabled?:boolean}){
+ const modes:[RoutingMode,string][]=[['walk','Walk'],['drive','Drive'],['bicycle','Cycle']]
+ return <div className="seg route-mode-seg" role="group" aria-label="Routing travel mode">
+  {modes.map(([m,label])=><button key={m} type="button" className={mode===m?'on':''} aria-pressed={mode===m} disabled={disabled} onClick={()=>onChange(m)}>{label}</button>)}
+ </div>
+}
+
+export function RoutingSourceBadge({source,isFallback,cached}:{source:RoutingSource|string|null|undefined;isFallback?:boolean;cached?:boolean}){
+ if(!source)return null
+ const fallback=isFallback||source==='straight_line_fallback'||source==='mixed'
+ if(fallback){
+  return <span className="route-badge route-badge-fallback" role="status">
+   <i className="ml-swatch" style={{background:'#c67d23'}} aria-hidden="true"/>Straight-Line Fallback (Offline)
+  </span>
+ }
+ return <span className="route-badge route-badge-network" role="status">
+  <i className="ml-swatch" style={{background:'#0f7b58'}} aria-hidden="true"/>Road Network (OSM/Valhalla){cached?' · cached':''}
+ </span>
+}
+
+export function PopulationProvenanceBadges({prov}:{prov?:PopulationProvenance|null}){
+ if(!prov)return null
+ const c11=prov.epochs?.find(e=>e.dataset_key==='census2011')
+ const epNum=prov.epoch??prov.year
+ return <div className="pop-prov-block">
+  <div className="ml-badges-row">
+   <span className={'pop-badge '+(prov.is_estimated?'pop-badge-est':'pop-badge-obs')}>
+    <i className="ml-swatch" style={{background:prov.is_estimated?'#cb651c':'#0f7b58'}} aria-hidden="true"/>
+    {prov.observed_vs_estimated}
+   </span>
+   {epNum&&<span className="pop-badge pop-badge-year">epoch: {epNum}</span>}
+   {prov.published&&<span className="pop-badge pop-badge-label">published: {prov.published}</span>}
+   <span className="pop-badge pop-badge-label">{prov.provenance_label}</span>
+   {c11&&prov.dataset_key!=='census2011'&&<span className="pop-badge pop-badge-obs">{c11.provenance_label}</span>}
+  </div>
+  <p className="fine pop-prov-meta">{prov.note}{prov.growth?` · Matched-footprint growth (${prov.growth.from_year}–${prov.growth.to_year}): ${prov.growth.percent_change>0?'+':''}${prov.growth.percent_change}% (CAGR ${prov.growth.cagr_pct>0?'+':''}${prov.growth.cagr_pct}%/yr)`:''}</p>
+ </div>
+}
+
+const FLOOD_BAND_STYLE:Record<string,{bg:string;border:string;text:string}>={
+ Low:{bg:'#e5f4ec',border:'#b3dec7',text:'#084e38'},
+ Moderate:{bg:'#fdf1e6',border:'#f0cba8',text:'#7d3b0b'},
+ Elevated:{bg:'#fce7d6',border:'#e8a878',text:'#8a3908'},
+ High:{bg:'#fdeceb',border:'#f1b8b2',text:'#8c2319'},
+}
+const GAP_STATUS_STYLE:Record<string,{bg:string;border:string;text:string}>={
+ 'Underserved Opportunity':{bg:'#e5f4ec',border:'#b3dec7',text:'#084e38'},
+ 'Balanced Market':{bg:'#eef3f8',border:'#c8d8e8',text:'#1c3d5e'},
+ Saturated:{bg:'#fdf1e6',border:'#f0cba8',text:'#7d3b0b'},
+ unsupported:{bg:'#f4f6f5',border:'#d2dcd7',text:'#4b625d'},
+}
+
+function ShapDriversList({drivers,posLabel,negLabel}:{drivers:MLShapDriver[];posLabel:string;negLabel:string}){
+ if(!drivers.length)return null
+ const maxAbs=Math.max(...drivers.map(d=>Math.abs(d.shap_impact)),0.01)
+ return <ul className="shap-list">
+  {drivers.map(d=>{
+   const pos=d.shap_impact>=0
+   const widthPct=Math.min(100,Math.max(8,Math.abs(d.shap_impact)/maxAbs*100))
+   return <li key={d.feature} className="shap-row">
+    <div className="shap-head">
+     <b>{d.label}{d.value!=null?`: ${new Intl.NumberFormat('en-IN',{maximumFractionDigits:2}).format(d.value)}`:''}</b>
+     <span className={'shap-val '+(pos?'pos':'neg')}>{pos?'+':''}{d.shap_impact.toFixed(3)} · {pos?posLabel:negLabel}</span>
+    </div>
+    <div className="shap-track" aria-hidden="true"><i className={pos?'pos':'neg'} style={{width:widthPct+'%'}}/></div>
+   </li>
+  })}
+ </ul>
+}
+
+export function FloodSusceptibilityCard({lat,lon,preloaded}:{lat:number;lon:number;preloaded?:MLFloodSusceptibility|null}){
+ const apiRes=useApi<MLFloodSusceptibility>(preloaded?null:`/ml/flood-susceptibility?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}`)
+ const data=preloaded??apiRes.data
+ const st=FLOOD_BAND_STYLE[data?.band||'Moderate']||FLOOD_BAND_STYLE.Moderate
+ return <Card title="Model-Based Flood Susceptibility (XGBoost + SHAP)" sub="Spatial susceptibility from Copernicus GLO-30 terrain, storm drains, and urbanization. Strictly separate from Historical BBMP/KSRSAC Flood Evidence." className="ml-supervised-card">
+  {!preloaded&&apiRes.loading&&<p className="fine">Loading flood susceptibility model…</p>}
+  {!preloaded&&apiRes.error&&<p className="fine">Flood susceptibility unavailable ({apiRes.error}).</p>}
+  {data&&<>
+   <div className="ml-badges-row">
+    <span className="ml-badge" style={{background:st.bg,borderColor:st.border,color:st.text}}>
+     <i className="ml-swatch" style={{background:st.text}} aria-hidden="true"/>
+     {data.band} susceptibility · {data.probability_pct.toFixed(1)}%
+    </span>
+    <span className="pop-badge pop-badge-year">Spatial CV ROC-AUC {data.cv_metrics.roc_auc.toFixed(3)}</span>
+    <span className="pop-badge pop-badge-label">PR-AUC {data.cv_metrics.pr_auc.toFixed(3)}</span>
+    <span className="pop-badge pop-badge-label">Cell {data.cell_id}</span>
+   </div>
+   <div className="terrain-strip" aria-label="Copernicus GLO-30 terrain summary">
+    <div><small>Mean elevation</small><b>{data.terrain.elevation_m!=null?`${data.terrain.elevation_m.toFixed(1)} m`:'—'}</b></div>
+    <div><small>Min elevation</small><b>{data.terrain.elevation_min_m!=null?`${data.terrain.elevation_min_m.toFixed(1)} m`:'—'}</b></div>
+    <div><small>Terrain slope</small><b>{data.terrain.slope_deg!=null?`${data.terrain.slope_deg.toFixed(2)}°`:'—'}</b></div>
+    <div><small>Vs 3×3 neighbours</small><b>{data.terrain.relative_elevation_m!=null?`${data.terrain.relative_elevation_m>0?'+':''}${data.terrain.relative_elevation_m.toFixed(2)} m`:'—'}</b></div>
+   </div>
+   <h3>Top 3 SHAP susceptibility drivers</h3>
+   <ShapDriversList drivers={data.top_drivers} posLabel="increases susceptibility" negLabel="decreases susceptibility"/>
+   <p className="warn ml-notice-box"><b>Model scope &amp; limits:</b> {data.forecast_note} {data.limitations}</p>
+  </>}
+ </Card>
+}
+
+export function CommercialGapCard({lat,lon,category}:{lat:number;lon:number;category:string}){
+ const {data,error,loading}=useApi<MLCommercialGap>(`/ml/commercial-gap?lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lon))}&category=${encodeURIComponent(category)}`)
+ const st=GAP_STATUS_STYLE[data?.status||'Balanced Market']||GAP_STATUS_STYLE['Balanced Market']
+ return <Card title="ML Market-Gap Indicator (LightGBM + SHAP)" sub="Out-of-fold Spatial Block CV comparison of expected vs mapped 1 km OSM outlets. Structural indicator only—never guaranteed revenue, profit, or proven unmet demand." className="ml-supervised-card">
+  {loading&&<p className="fine">Loading commercial market-gap model…</p>}
+  {error&&<p className="fine">Commercial market-gap unavailable ({error}).</p>}
+  {data&&!data.supported&&<>
+   <div className="ml-badges-row">
+    <span className="ml-badge" style={{background:st.bg,borderColor:st.border,color:st.text}}>No direct trained proxy ({data.category})</span>
+   </div>
+   <p className="warn ml-notice-box">{data.disclaimer}</p>
+  </>}
+  {data&&data.supported&&<>
+   <div className="ml-badges-row">
+    <span className="ml-badge" style={{background:st.bg,borderColor:st.border,color:st.text}}>
+     <i className="ml-swatch" style={{background:st.text}} aria-hidden="true"/>{data.status}
+    </span>
+    {data.cv_metrics&&<span className="pop-badge pop-badge-year">Spatial CV R² {data.cv_metrics.r2.toFixed(3)} · MAE {data.cv_metrics.mae.toFixed(2)}</span>}
+    <span className="pop-badge pop-badge-label">Model: {data.mapped_category}{data.proxy_type!=='direct'?` (${data.proxy_type.replace('_',' ')})`:''}</span>
+   </div>
+   <div className="terrain-strip">
+    <div><small>Expected outlets (1 km)</small><b>{data.expected_outlets?.toFixed(1)}</b></div>
+    <div><small>Actual OSM outlets</small><b>{data.actual_outlets}</b></div>
+    <div><small>Residual gap</small><b>{data.residual_gap!=null?`${data.residual_gap>0?'+':''}${data.residual_gap.toFixed(1)}`:'—'}</b></div>
+    <div><small>Standardized z-score</small><b>{data.residual_z!=null?`${data.residual_z>0?'+':''}${data.residual_z.toFixed(2)}σ`:'—'}</b></div>
+   </div>
+   {data.proxy_type!=='direct'&&<p className="fine">{data.proxy_note}</p>}
+   {data.top_drivers&&<><h3>Top 3 SHAP demand drivers</h3><ShapDriversList drivers={data.top_drivers} posLabel="raises expected outlets" negLabel="lowers expected outlets"/></>}
+   <p className="fine">{data.disclaimer}</p>
+  </>}
+ </Card>
+}
+
 // ---------- map -----------------------------------------------------------------------
 declare global{interface Window{L:any}}
-export type Overlay={cells?:{id:string;b:[[number,number],[number,number]];v:number|null}[];colorFor?:(v:number|null)=>string;onCell?:(id:string)=>void;selectedCell?:string|null;
- markers?:{lat:number;lon:number;label:string;color?:string;r?:number}[];polygons?:{rings:number[][][];color:string;label:string}[];rects?:{b:[[number,number],[number,number]];color:string;label:string}[]}
-export function IntelMap({point,onPick,overlay={},height=430,fit}:{point?:Point|null;onPick?:(lat:number,lon:number)=>void;overlay?:Overlay;height?:number;fit?:[number,number][]}){
+const escapeHtml=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
+export type OverlayCell={id:string;b:[[number,number],[number,number]];v:number|null;ward?:string;coverage?:number;tooltip?:string;tooltipHtml?:string;stroke?:string;weight?:number;fillOpacity?:number}
+export type OverlayMarker={lat:number;lon:number;label:string;color?:string;stroke?:string;weight?:number;r?:number;onClick?:()=>void}
+export type OverlayRoute={coordinates:[number,number][];color:string;label:string;dashed?:boolean;weight?:number}
+export type Overlay={cells?:OverlayCell[];colorFor?:(v:number|null)=>string;onCell?:(id:string)=>void;selectedCell?:string|null;
+ markers?:OverlayMarker[];routes?:OverlayRoute[];polygons?:{rings:number[][][];color:string;label:string}[];rects?:{b:[[number,number],[number,number]];color:string;label:string}[]}
+export function IntelMap({point,onPick,overlay={},height=430,fit,focusCenter}:{point?:Point|null;onPick?:(lat:number,lon:number)=>void;overlay?:Overlay;height?:number;fit?:[number,number][];focusCenter?:[number,number]|null}){
  const host=useRef<HTMLDivElement>(null),map=useRef<any>(null),layer=useRef<any>(null),pick=useRef(onPick),[tileErr,setTileErr]=useState(false)
  pick.current=onPick
  useEffect(()=>{const L=window.L;if(!L||!host.current)return
@@ -136,18 +449,24 @@ export function IntelMap({point,onPick,overlay={},height=430,fit}:{point?:Point|
  useEffect(()=>{const L=window.L,g=layer.current;if(!L||!g)return;g.clearLayers()
   const renderer=L.canvas({padding:.3})
   overlay.cells?.forEach(c=>{const sel=c.id===overlay.selectedCell
-   L.rectangle(c.b,{renderer,weight:sel?2.5:.4,color:sel?'#152d35':'#ffffff',fillColor:overlay.colorFor?overlay.colorFor(c.v):'#ccc',fillOpacity:c.v==null?.25:.72})
-    .bindTooltip(c.v==null?'No data':String(c.v)).on('click',(e:any)=>{L.DomEvent.stopPropagation(e);overlay.onCell?.(c.id)}).addTo(g)})
-  overlay.rects?.forEach(r=>L.rectangle(r.b,{weight:2,color:r.color,fillOpacity:.15}).bindTooltip(r.label).addTo(g))
-  overlay.polygons?.forEach(p=>L.polygon(p.rings.map(r=>r.map(([x,y])=>[y,x])),{weight:2,color:p.color,fillOpacity:.06}).bindTooltip(p.label).addTo(g))
-  overlay.markers?.forEach(mk=>L.circleMarker([mk.lat,mk.lon],{radius:mk.r||6,color:'#fff',weight:2,fillColor:mk.color||'#0d6f57',fillOpacity:.95}).bindTooltip(mk.label).addTo(g))
-  if(point)L.circleMarker([point.lat,point.lon],{radius:9,color:'#fff',weight:3,fillColor:'#152d35',fillOpacity:1}).bindTooltip(point.name).addTo(g)
+   const tip=c.tooltipHtml??escapeHtml(c.tooltip??(c.v==null?'No data':String(c.v)))
+   L.rectangle(c.b,{renderer,weight:sel?2.5:(c.weight??.4),color:sel?'#152d35':(c.stroke||'#ffffff'),fillColor:overlay.colorFor?overlay.colorFor(c.v):'#ccc',fillOpacity:c.fillOpacity??(c.v==null?.25:.72)})
+    .bindTooltip(tip,{sticky:true,direction:'top',opacity:.97,className:'grid-cell-tooltip'}).on('click',(e:any)=>{L.DomEvent.stopPropagation(e);overlay.onCell?.(c.id)}).addTo(g)})
+  overlay.rects?.forEach(r=>L.rectangle(r.b,{weight:2,color:r.color,fillOpacity:.15}).bindTooltip(escapeHtml(r.label)).addTo(g))
+  overlay.polygons?.forEach(p=>L.polygon(p.rings.map(r=>r.map(([x,y])=>[y,x])),{weight:2,color:p.color,fillOpacity:.06}).bindTooltip(escapeHtml(p.label)).addTo(g))
+  overlay.routes?.forEach(r=>{if(r.coordinates.length<2)return
+   L.polyline(r.coordinates,{color:r.color,weight:r.weight??4,opacity:r.dashed?.8:.92,dashArray:r.dashed?'6 6':undefined,lineCap:'round',lineJoin:'round'})
+    .bindTooltip(escapeHtml(r.label),{sticky:true}).addTo(g)})
+  overlay.markers?.forEach(mk=>{const m=L.circleMarker([mk.lat,mk.lon],{renderer,radius:mk.r||6,color:mk.stroke||'#fff',weight:mk.weight??2,fillColor:mk.color||'#0d6f57',fillOpacity:.95}).bindTooltip(escapeHtml(mk.label));if(mk.onClick)m.on('click',(e:any)=>{L.DomEvent.stopPropagation(e);mk.onClick?.()});m.addTo(g)})
+  if(point)L.circleMarker([point.lat,point.lon],{radius:9,color:'#fff',weight:3,fillColor:'#152d35',fillOpacity:1}).bindTooltip(escapeHtml(point.name)).addTo(g)
  },[overlay,point])
  useEffect(()=>{if(map.current&&point)map.current.setView([point.lat,point.lon],Math.max(map.current.getZoom(),13))},[point?.lat,point?.lon])
+ useEffect(()=>{if(map.current&&focusCenter)map.current.setView(focusCenter,Math.max(map.current.getZoom(),13))},[focusCenter?.[0],focusCenter?.[1]])
  useEffect(()=>{if(map.current&&fit&&fit.length>1)map.current.fitBounds(fit,{padding:[30,30],maxZoom:14})},[JSON.stringify(fit)])
  if(!window.L)return <div className="empty">Map library unavailable. Enter coordinates instead.</div>
  return <div className="intel-map" style={{height}}><div ref={host} className="leaflet-host"/>{tileErr&&<span className="map-note">BASEMAP UNAVAILABLE · OVERLAYS ACTIVE</span>}</div>
 }
+export {escapeHtml}
 
 export function Legend({items}:{items:{color:string;label:string}[]}){return <div className="legend">{items.map(i=><span key={i.label}><i style={{background:i.color}}/>{i.label}</span>)}</div>}
 
