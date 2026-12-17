@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from . import assistant, catchment, datasets, db, grid, intel, reports, risk, scenarios, scoring
+from . import assistant, catchment, datasets, db, grid, intel, ml, reports, risk, scenarios, scoring
 from .assessment import assess_point
 from .config import CONFIG
 from .features import point_features, snapshot_live
@@ -477,3 +477,23 @@ def delete_saved(rid: int, request: Request):
     if not n:
         raise HTTPException(404, "Saved location not found")
     return {"ok": True}
+
+
+# ---------- ML Intelligence -----------------------------------------------------
+
+@router.get("/ml/summary", tags=["ML Intelligence"])
+def ml_summary():
+    return ml.get_ml_summary()
+
+
+@router.get("/ml/cell/{cell_id}", tags=["ML Intelligence"])
+def ml_cell(cell_id: str):
+    res = ml.get_cell_ml_insights(cell_id)
+    if res is None:
+        raise HTTPException(404, "Grid cell not found")
+    return res
+
+
+@router.get("/ml/point", tags=["ML Intelligence"])
+def ml_point(lat: float = Query(**LAT), lon: float = Query(**LON)):
+    return ml.get_point_ml_insights(lat, lon)

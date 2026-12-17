@@ -15,9 +15,9 @@ UrbanLens rates residential and commercial locations in Bengaluru on a **0–10 
 4. Run **app.py** (right-click → Run), or `python app.py`.
 5. Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-The frontend is already built, and SQLite is created automatically in `data/`. The first visit to Overview or Grid Intelligence builds the 714-cell city grid (about 10 seconds), which is then cached. If port 8000 is busy, run `python -m uvicorn app:app --port 8001`.
+The frontend is already built, and SQLite is created automatically in `data/`. The first visit to Overview or Grid Intelligence builds the 714-cell city grid (about 10 seconds), which is then cached. The unsupervised ML models are pre-trained in `urbanlens/models/` (rebuild anytime with `python scripts/train_ml.py`, or they auto-train on first request if absent). If port 8000 is busy, run `python -m uvicorn app:app --port 8001`.
 
-Run the tests: `python -m unittest discover -s tests -v` (32 tests).
+Run the tests: `python -m unittest discover -s tests -v` (38 tests).
 
 ## What's in the app
 
@@ -34,6 +34,7 @@ Run the tests: `python -m unittest discover -s tests -v` (32 tests).
 | Smart Site Selector | Set importance per factor and get the top five cells with advantages and limitations |
 | Location Comparison | 2–5 locations, six comparison modes, radar and bar charts, table, PDF/CSV |
 | UrbanLens AI | Questions answered from the analytical APIs, with a template answer when no AI key is set |
+| ML Intelligence | Unsupervised ML layer across the 714 grid cells: PCA + KMeans urban archetypes, IsolationForest infrastructure/hazard outlier detection, and NearestNeighbors cosine similarity search |
 | Saved Locations | Shortlist with research notes (per account, or per browser) |
 | Reports and Analytics | All reports, dataset documentation, trend availability, the original Urban Insights |
 
@@ -57,7 +58,7 @@ Set these in PyCharm under Run → Edit Configurations → Environment variables
 
 ## API
 
-Interactive API docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Main routes: `/api/residential/assess`, `/api/commercial/assess`, `/api/business-opportunities`, `/api/grid-intelligence/*`, `/api/risk-analysis`, `/api/catchment`, `/api/scenarios/*`, `/api/recommendations`, `/api/comparison`, `/api/ai-assistant/chat`, `/api/data-quality/*`, `/api/trends`, `/api/saved-locations`, and the original `/api/areas/*`.
+Interactive API docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Main routes: `/api/residential/assess`, `/api/commercial/assess`, `/api/business-opportunities`, `/api/grid-intelligence/*`, `/api/risk-analysis`, `/api/catchment`, `/api/scenarios/*`, `/api/recommendations`, `/api/comparison`, `/api/ai-assistant/chat`, `/api/ml/summary`, `/api/ml/cell/{cell_id}`, `/api/ml/point`, `/api/data-quality/*`, `/api/trends`, `/api/saved-locations`, and the original `/api/areas/*`.
 
 ## Honest limits
 
