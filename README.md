@@ -1,103 +1,90 @@
 # UrbanLens · Urban Decision Intelligence Platform (Bengaluru)
 
-UrbanLens rates residential and commercial locations in Bengaluru on a **0–10 scale**. Every rating explains itself and is risk-adjusted. It is built on OpenStreetMap, Census 2011, BBMP/KSRSAC flood and drain records, BWSSB water lines and CPCB/KSPCB air readings. Nothing in the app is synthetic: when data is missing, the app says so and shows lower data confidence instead of guessing.
+UrbanLens rates residential and commercial locations in Bengaluru on a **0–10 scale**. Every rating explains itself, quantifies ±10% scoring weight sensitivity, and is risk-adjusted. It integrates OpenStreetMap named places and locality records, **Copernicus GHS-POP 2025 (100 m)** + **Census 2011** multi-epoch demographics, **Copernicus GLO-30 DEM (30 m)** terrain, BBMP/KSRSAC flood and storm-drain records, BWSSB water supply lines, CPCB/KSPCB air-quality station readings, **Valhalla road-network routing**, and **five reproducible ML models** (3 unsupervised + 2 supervised Spatial Block CV models with SHAP explanations). Nothing in the app is synthetic: when data is missing or unverified, UrbanLens says so explicitly and lowers Data Confidence instead of guessing.
 
-## Run in PyCharm
+## Run locally
 
-1. Unzip the download and open the **UrbanLens** folder in PyCharm.
-2. Select a Python 3.11, 3.12 or 3.13 interpreter, ideally a project virtual environment.
-3. In the PyCharm Terminal, install the dependencies:
+1. Open the **UrbanLens** folder in your editor or terminal.
+2. Create or select a Python 3.11–3.13 virtual environment (e.g. `.venv`).
+3. Install dependencies:
 
    ```bash
    python -m pip install -r requirements.txt
    ```
 
-4. Run **app.py** (right-click → Run), or `python app.py`.
+4. Run **app.py**, or `./.venv/bin/python -m uvicorn app:app --port 8000`.
 5. Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-The frontend is already built, and SQLite is created automatically in `data/`. The first visit to Overview or Grid Intelligence builds the 714-cell city grid (about 10 seconds), which is then cached. The unsupervised ML models are pre-trained in `urbanlens/models/` (rebuild anytime with `python scripts/train_ml.py`, or they auto-train on first request if absent). If port 8000 is busy, run `python -m uvicorn app:app --port 8001`.
+The frontend is prebuilt in `frontend/dist/`, and SQLite is initialized automatically in `data/`. The first visit to Overview or Grid Intelligence builds the 714-cell city grid (about 10 seconds), which is cached. All five ML models are pre-trained in `urbanlens/models/` (rebuild anytime with `./.venv/bin/python scripts/train_ml.py`, or they auto-train on first request if absent). If port 8000 is busy, run `python -m uvicorn app:app --port 8001`.
 
-Run the tests: `python -m unittest discover -s tests -v` (38 tests).
+Run the full test suite: `./.venv/bin/python -m unittest discover -s tests -v` (**60 tests**).
 
 ## What's in the app
 
 | Section | What it does |
 |---|---|
-| Overview Dashboard | City grid score distribution, best cells, flood screening and dataset health |
-| Explore Bengaluru | The original locality explorer, plot-pin assessment, buyer brief, PDF/CSV |
-| Residential Intelligence | Residential Suitability Score: 8 weighted parameters, *Why this score?*, risks, precautions, confidence, catchments, PDF |
-| Commercial Intelligence | Commercial Suitability Score for 12 business categories with their own weights, competitors, complementary businesses, opportunity indicator, PDF |
-| Risk Intelligence | Flood, waterlogging, drainage, air, emergency access and disruption levels (Very Low–Very High), evidence type, risk-adjusted rating, city flood layer |
+| Overview Dashboard | 714-cell grid score distribution, best cells, flood screening, and dataset health status |
+| Explore Bengaluru | Locality explorer (2,097 mapped localities + 369 GBA wards), plot-pin assessment, buyer brief, road routes, PDF/CSV |
+| Residential Intelligence | Residential Suitability Score (8 weighted parameters), *Why this score?*, expandable **Scoring Transparency & Sensitivity**, Population Context (GHS-POP 2025 + Census 2011), ML Context, XGBoost Flood Susceptibility, **Water Infrastructure Honesty**, **Property Due-Diligence Checklist**, precautions, road routes, confidence, catchments, PDF |
+| Commercial Intelligence | Commercial Suitability Score across 12 business categories with category-specific weights, competitors, complementary businesses, LightGBM ML Market-Gap (+ SHAP), **Scoring Transparency & Sensitivity**, **Property Due-Diligence Checklist**, PDF |
+| Risk Intelligence | Flood, waterlogging, drainage, air, emergency access and disruption screening (Very Low–Very High), **XGBoost Flood Susceptibility (+ SHAP)** kept strictly separate from historical BBMP evidence, **Water Infrastructure Honesty**, risk-adjusted rating |
 | What-If Simulator | Hypothetical new facilities, transport, drainage, competitors, catchment growth and more; full re-scoring, before/after, PDF |
 | Business Opportunity Finder | Top five business categories at a site, market-gap cells nearby |
-| Grid Intelligence | 1 km grid (EPSG:32643) with 10 heatmaps, cell details, neighbour comparison, best cells, CSV/PDF |
-| Smart Site Selector | Set importance per factor and get the top five cells with advantages and limitations |
+| Grid Intelligence | 1 km grid (EPSG:32643, 714 cells) with 11 heatmaps (including GHS-POP 2025 & ML Flood Susceptibility) + ML Archetype layer, outlier pins, Copernicus GLO-30 terrain, Valhalla cell routing, neighbour comparison, CSV/PDF |
+| Smart Site Selector | Set importance per factor (0–5) and get the top five cells (≥ 2 km apart) with advantages and limitations |
 | Location Comparison | 2–5 locations, six comparison modes, radar and bar charts, table, PDF/CSV |
-| UrbanLens AI | Questions answered from the analytical APIs, with a template answer when no AI key is set |
-| ML Intelligence | Unsupervised ML layer across the 714 grid cells: PCA + KMeans urban archetypes, IsolationForest infrastructure/hazard outlier detection, and NearestNeighbors cosine similarity search |
+| UrbanLens AI | Fact-grounded answers wired to RSS/CSS, GHS-POP 2025 vs Census 2011 growth, PCA+KMeans archetypes, IsolationForest outliers, XGBoost flood susceptibility + SHAP, LightGBM market-gap, and Valhalla/fallback routing; 100% functional offline template + strict numeric guard when an external LLM is configured |
+| ML Intelligence | Unsupervised + supervised ML explorer across 714 grid cells: PCA+KMeans archetypes, IsolationForest outliers, NearestNeighbors cosine similarity, XGBoost Flood Susceptibility (`ROC-AUC 0.7656`), LightGBM Market-Gap (4 categories) |
 | Saved Locations | Shortlist with research notes (per account, or per browser) |
-| Reports and Analytics | All reports, dataset documentation, trend availability, the original Urban Insights |
+| Reports and Analytics | PDF/CSV downloads, **Data Health & Provenance Dashboard** (active, historical, warning, and unavailable datasets), time-based trend audit |
 
 ## Documentation
 
-- **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**: features, normalisation, weights, missing-data handling, risk caps, confidence, grid, scenarios, validation.
-- **[docs/DATASETS.md](docs/DATASETS.md)**: sources, dates, coverage, limitations, integration points for missing data, database tables.
-- **`urbanlens/config/scoring.json`**: every weight, band and threshold. Edit it to change the model; it is validated at start-up.
+- **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**: features, normalisation, weights, ±10% sensitivity analysis, missing-data handling, risk caps, confidence, multi-epoch GHS-POP 2025 + Census 2011 pipeline, Copernicus GLO-30 DEM, Valhalla routing, all 5 ML models (Spatial Block CV + SHAP metrics), and test validation.
+- **[docs/DATASETS.md](docs/DATASETS.md)**: provenance, licences, resolution, status, caveats, integration points for missing data, and database tables (`SCHEMA = 6`).
+- **`urbanlens/config/scoring.json`**: every weight, band and threshold (validated at start-up).
 
 ## Optional settings (environment variables)
 
-Set these in PyCharm under Run → Edit Configurations → Environment variables. See `.env.example`.
-
 | Variable | Purpose |
 |---|---|
-| `URBANLENS_AI_PROVIDER`, `URBANLENS_AI_API_KEY`, `URBANLENS_AI_MODEL` | Optional language model for UrbanLens AI (`anthropic` or `openai`). Without them, answers come straight from the analytical engine. |
-| `URBANLENS_VALHALLA` | Routing server for network catchments (default: FOSSGIS public Valhalla). If unreachable, labelled straight-line buffers are used. |
-| `URBANLENS_GRID_M` | Grid cell size in metres (default 1000). |
+| `URBANLENS_AI_PROVIDER`, `URBANLENS_AI_API_KEY`, `URBANLENS_AI_MODEL` | Optional language model for UrbanLens AI (`anthropic` or `openai`). Without them, answers come deterministically from the analytical engine. |
+| `URBANLENS_VALHALLA` | Routing server for `/api/routing/*` and `/api/catchment` (default: FOSSGIS public Valhalla). Cached in SQLite `route_cache`; falls back to labelled straight-line distances when unreachable. |
+| `URBANLENS_GRID_M` | Grid cell size in metres (default `1000`). |
 | `URBANLENS_SCORING_CONFIG` | Path to an alternative scoring config. |
-| `DATABASE_URL` | PostgreSQL/PostGIS instead of SQLite (see below). |
+| `DATABASE_URL` | PostgreSQL/PostGIS instead of SQLite. |
 
 ## API
 
-Interactive API docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Main routes: `/api/residential/assess`, `/api/commercial/assess`, `/api/business-opportunities`, `/api/grid-intelligence/*`, `/api/risk-analysis`, `/api/catchment`, `/api/scenarios/*`, `/api/recommendations`, `/api/comparison`, `/api/ai-assistant/chat`, `/api/ml/summary`, `/api/ml/cell/{cell_id}`, `/api/ml/point`, `/api/data-quality/*`, `/api/trends`, `/api/saved-locations`, and the original `/api/areas/*`.
+Interactive API docs are at [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs). Main routes:
+- Health & config: `/api/health`, `/api/config/scoring`, `/api/overview`
+- Assessments & risk: `/api/residential/assess`, `/api/commercial/assess`, `/api/risk-analysis`, `/api/due-diligence/checklist`
+- Routing & catchments: `/api/routing/route`, `/api/routing/nearest-access`, `/api/routing/isochrones`, `/api/catchment`
+- Grid, discovery & simulation: `/api/business-opportunities`, `/api/grid-intelligence/*`, `/api/recommendations`, `/api/scenarios/*`, `/api/comparison`
+- ML Intelligence: `/api/ml/summary`, `/api/ml/cells`, `/api/ml/cell/{cell_id}`, `/api/ml/point`, `/api/ml/flood-susceptibility`, `/api/ml/commercial-gap`
+- AI, data health & user workspace: `/api/ai-assistant/chat`, `/api/ai-assistant/status`, `/api/data-quality`, `/api/data-quality/datasets`, `/api/trends`, `/api/saved-locations`, and `/api/areas/*`.
 
 ## Honest limits
 
-- Distances to facilities are straight-line; only the catchment tool uses road routing.
-- Population is Census 2011 (the latest ward-level census available), so fast-growing outer wards are underestimated. Data confidence reflects this.
-- Flood screening uses distance to published records. It is not a flood model or forecast.
-- Commercial scores are suitability indicators. They do not predict revenue, profit or success.
-- Parking, frontage and some competitor types (salons, electronics, clothing, offices) need a live OpenStreetMap refresh of the locality. Until then they show as insufficient data.
-
-## Locality explorer and buyer brief (existing features, unchanged)
-
-- The local catalog includes **2,097 mapped locality records**, **369 GBA wards** and **29 curated starting points**. Overlapping names can refer to a ward, a mapped locality or a starting point. Search the OpenStreetMap service explicitly from **Explore Areas** for other mapped locations, or add a point with coordinates.
-- **Facilities** has **25,694 named records across 22 categories** in the bundled OSM extract. It shows published address fields when available, as well as distances, mapped pins and optional contact fields. Use **Find nearby address** to query the surrounding address for places without address fields. These lookups are sourced to a nearby map object and may differ from a venue's own postal address.
-- **Flood & drainage** joins published flood and low-lying points within 3 km and mapped drain segments within 1.5 km. It uses straight-line and nearest-segment distances. **Utilities & air** shows mapped BWSSB water lines and dated readings at nearby air-monitoring stations.
-- **Plot checklist** links to the issuing authorities for records that depend on the exact survey number or project phase. Review title, approvals, utilities, approach roads and costs. The checklist is saved in the current browser. The first-year cost worksheet uses your inputs.
-- **Test your commute** searches a destination and opens driving, walking or transit directions from the study point. The distance shown in UrbanLens is straight line.
-- The **buyer PDF** contains a study map, evidence summary, nearest services, flood records, utility and air observations, parcel checklist and the complete facility directory for that point. The **CSV** exports the directory and mapped coordinates for filtering.
-- **Compare Localities** compares two to four locations, including your own saved plot pins.
-
-The bundled facilities and civic layers work without live data requests. Map tiles, online search, address lookup, directions and live Overpass refresh require internet access. If the basemap is unavailable, the app still displays an interactive coordinate map. Overpass snapshots are cached locally for 24 hours.
+- **No real-time flood forecasting:** flood screening uses undated BBMP/KSRSAC point records and static XGBoost Spatial Block CV susceptibility over terrain, drains, and urbanization; rainfall intensity, storm-drain capacity, and temporal weather are excluded.
+- **No Urban Heat raster yet:** Landsat 8/9 or MODIS Land Surface Temperature (`heat`) is not bundled and is always reported as `unavailable`.
+- **No automated legal or utility verification API:** Bhoomi, RERA Karnataka, BDA Master Plan, BBMP/GBA e-Aasthi, and BWSSB require manual verification with the issuing authority. Mapped BWSSB pipeline proximity does not verify a household connection, supply schedule, or groundwater status.
+- **Population caveats:** Copernicus GHS-POP 2025 is a 100 m top-down dasymetric gridded estimate (`R2023A`) that allocates population using satellite-detected built-up volume, which can diverge locally in commercial or high-rise blocks. Census 2011 is 15 years old and retained strictly for literacy rates and worker-participation ratios inside BBMP 2011 limits.
+- **OSM coverage & live-only tags:** `Shopping` (malls/department stores) is sparsely tagged in the bundled OSM extract (`mean_actual = 0.75` within 1 km; LightGBM log R² `0.345`), and `Parking`, `Clothing & retail`, `Electronics`, `Salons & beauty`, and `Offices` require a live Overpass refresh.
+- **Commercial scores & routing fallback:** Commercial suitability and LightGBM Market-Gap are structural indicators, never revenue or profit predictions. When Valhalla is unreachable and uncached, straight-line fallbacks set `travel_time_min = null`.
 
 ## Sources and coverage
 
 | Dataset | Source and treatment |
-| --- | --- |
-| Named places and locality points | [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. Bengaluru-area Overpass extract dated 12 November 2026 UTC. Includes features with mapped names and tags. Counts can be affected by mapping coverage, tagging, and distinct entries for one site. |
-| Wards | [GBA ward lookup](https://www.gba.karnataka.gov.in/KnowYourNewCorporation/index.html) and [Civic Data Commons boundary layer](https://data.kaun.city/bengaluru/wards/), 2025 delimitation. Boundaries simplified for display and study-point screening. |
-| Published flood points | [BBMP / KSRSAC via OpenCity](https://data.opencity.in/dataset/flooding-locations-in-bengaluru-urban) with coordinates compiled by [Neer Vazhvu](https://www.neervazhvu.org/bangalore/flood-risk). 398 point records across mapped vulnerability, flood-prone and low-lying layers. These are screening records. |
-| Drain segments | [KSRSAC via OpenCity and Neer Vazhvu](https://www.neervazhvu.org/bangalore/flood-risk). Simplified lines from the primary and secondary drainage layers. |
-| Water lines | [BWSSB water network maps via OpenCity](https://data.opencity.in/dataset/bwssb-water-supply-lines-map-of-bengaluru), public domain. Simplified line subset from the [water-stress dashboard data conversion](https://github.com/swapnanilsaha-gis/water-stress-dashboard). Mapped proximity does not establish service eligibility, connection or water availability. |
-| Population | Census of India 2011 Primary Census Abstract for 198 BBMP wards, merged to ward polygons by [suvajit/opendata](https://github.com/suvajit/opendata/tree/master/BBMP/data), CC BY-SA 3.0. Total 8,443,675. Spread across space by areal weighting. |
-| Air quality | CPCB and KSPCB station observations from the [Bengaluru Smart City public feed](https://www.opendata.benscl.com/wss/getaqidata.htm), 6–9 November 2026. Eleven snapshot entries. Readings apply to the monitoring station and timestamp shown. |
-
-The 1.5 km study circle is consistent across the app. It can cross wards or include features without a usable walking route. Informal names, unlisted facilities and some peripheral locations can have partial coverage. Title, parcel boundaries, statutory setbacks, ownership, parcel-level zoning, building approvals, project registration and exact valuation require checks on the relevant authority's records for the specific property.
+|---|---|
+| Named places & locality points | [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Bengaluru Overpass extract dated 12 Nov 2026 (`25,694` named POIs across 22 groups; `2,097` locality centroids). |
+| Wards | [GBA ward lookup](https://www.gba.karnataka.gov.in/KnowYourNewCorporation/index.html) and [Civic Data Commons boundary layer](https://data.kaun.city/bengaluru/wards/), 2025 delimitation (`369` wards across 5 corporations). |
+| Population (2025 + 2011) | [Copernicus GHS-POP 2025 R2023A (100 m)](https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php), CC BY 4.0 (`13,405,121` across 369 GBA wards), paired with [Census 2011 PCA](https://github.com/suvajit/opendata/tree/master/BBMP/data), CC BY-SA 3.0 (`8,443,675` across 198 BBMP wards) on matched 1 km footprints. |
+| Terrain / Elevation | [Copernicus DEM GLO-30 (30 m)](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM), summarized to 714 1 km UTM cells. |
+| Published flood & drain layers | [BBMP / KSRSAC via OpenCity](https://data.opencity.in/dataset/flooding-locations-in-bengaluru-urban) and [Neer Vazhvu](https://www.neervazhvu.org/bangalore/flood-risk): `398` undated flood points and `1,033` simplified storm-drain segments (`outdated_warning`). |
+| Water lines | [BWSSB water network maps via OpenCity](https://data.opencity.in/dataset/bwssb-water-supply-lines-map-of-bengaluru), public domain (`6,926` simplified segments). Proximity ≠ connection. |
+| Air quality | CPCB and KSPCB station readings from the [Bengaluru Smart City public feed](https://www.opendata.benscl.com/wss/getaqidata.htm), 6–9 Nov 2026 (`11` snapshot stations; `outdated_warning`). |
 
 ## Optional development setup
 
-From `frontend/`, use Node.js 22.12+ to run `npm install` and `npm run build` after frontend changes. Use `npm run dev` alongside the running Python API during development. You can point the app to another compatible Overpass provider with `URBANLENS_OVERPASS`. Set `URBANLENS_GEOCODER` or `URBANLENS_REVERSE_GEOCODER` for a compatible self-hosted Nominatim service.
-
-Optional PostgreSQL/PostGIS setup is included in `compose.yaml`. Run `docker compose up -d` and set `DATABASE_URL=postgresql+psycopg://urbanlens:urbanlens_local@127.0.0.1:5432/urbanlens` in the PyCharm run configuration. This uses PostGIS for the radial filter on live facility snapshots. SQLite uses a great-circle distance calculation.
-
-Tests use a temporary database.
+From `frontend/`, use Node.js 22.12+ to run `npm install` and `./node_modules/.bin/tsc --noEmit && npm run build` after frontend changes. Use `npm run dev` alongside the running Python API during development. Set `URBANLENS_OVERPASS`, `URBANLENS_GEOCODER`, or `URBANLENS_REVERSE_GEOCODER` for self-hosted Overpass/Nominatim endpoints. Optional PostgreSQL/PostGIS setup is included in `compose.yaml`.

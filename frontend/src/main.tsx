@@ -9,6 +9,7 @@ import 'leaflet/dist/leaflet.css'
 import {StudyProvider} from './intel/shared'
 import {Overview,Residential,Commercial,Opportunities,RiskPage} from './intel/assess'
 import {GridPage,Simulator,SiteSelector,ComparePro,Assistant,Saved,Reports} from './intel/discover'
+import {MLPage} from './intel/ml'
 import './style.css'
 import './intel.css'
 window.L=L
@@ -19,9 +20,9 @@ const glyphs=['✚','▤','♧','▦','◫','◈','₹','◇','✦','▣','▥',
 const navGroups:[string,[string,string,string][]][]=[
  ['Explore',[['/overview','Overview Dashboard','◎'],['/explore','Explore Bengaluru','⌕']]],
  ['Assess',[['/residential','Residential Intelligence','⌂'],['/commercial','Commercial Intelligence','▣'],['/risk','Risk Intelligence','≈'],['/simulator','What-If Simulator','⇄']]],
- ['Discover',[['/opportunities','Business Opportunity Finder','✦'],['/grid','Grid Intelligence','▦'],['/site-selector','Smart Site Selector','◉']]],
+ ['Discover',[['/opportunities','Business Opportunity Finder','✦'],['/grid','Grid Intelligence','▦'],['/site-selector','Smart Site Selector','◉'],['/ml','ML Intelligence','◫']]],
  ['Decide',[['/compare','Location Comparison','⚖'],['/ai','UrbanLens AI','✧'],['/saved','Saved Locations','☆'],['/reports','Reports and Analytics','↧']]]]
-const intelPages:Record<string,()=>any>={overview:Overview,residential:Residential,commercial:Commercial,risk:RiskPage,simulator:Simulator,opportunities:Opportunities,grid:GridPage,'site-selector':SiteSelector,compare:ComparePro,ai:Assistant,saved:Saved}
+const intelPages:Record<string,()=>any>={overview:Overview,residential:Residential,commercial:Commercial,risk:RiskPage,simulator:Simulator,opportunities:Opportunities,grid:GridPage,'site-selector':SiteSelector,ml:MLPage,compare:ComparePro,ai:Assistant,saved:Saved}
 const href=(path:string)=>'#'+path
 const route=()=>location.hash.slice(1)||'/'
 function Sidebar({path}:{path:string}){

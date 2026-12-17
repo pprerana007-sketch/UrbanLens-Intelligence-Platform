@@ -15,12 +15,13 @@ import os
 
 import httpx
 
+from . import routing
 from .db import db_path
-from .features import BUNDLED, census, facility_indexes
+from .features import BUNDLED, census, facility_indexes, ghs_raster
 from .geo import circle, from_utm, point_in_polygon, ring_area, to_utm
 
 VALHALLA = os.getenv("URBANLENS_VALHALLA", "https://valhalla1.openstreetmap.de")
-SPEEDS = {"walk": 4.8, "drive": 22.0}  # km/h; drive reflects typical Bengaluru urban speeds
+SPEEDS = {"walk": 4.8, "drive": 22.0, "bicycle": 14.0}  # km/h; drive reflects typical Bengaluru urban speeds
 PRESETS = {
     "residential": [("walk", 5), ("walk", 10), ("walk", 15), ("drive", 15)],
     "commercial": [("walk", 5), ("walk", 10), ("drive", 15), ("drive", 20)],
@@ -32,7 +33,11 @@ def _route(lat, lon, mode, minutes):
     cache = db_path / "isochrones" / f"{key}.json"
     if cache.exists():
         return json.loads(cache.read_text())
-    costing = "pedestrian" if mode == "walk" else "auto"
+    iso_key = routing._iso_cache_key(lat, lon, mode, minutes)
+    cached_sql = routing._cache_get(iso_key)
+    if cached_sql is not None and "rings" in cached_sql:
+        return cached_sql["rings"]
+    costing = routing.COSTING.get(mode, "pedestrian" if mode == "walk" else "auto")
     body = dict(locations=[dict(lat=lat, lon=lon)], costing=costing, contours=[dict(time=minutes)], polygons=True)
     r = httpx.get(VALHALLA.rstrip("/") + "/isochrone", params={"json": json.dumps(body)},
                   headers={"User-Agent": "UrbanLens-Local/3.0"}, timeout=20)
@@ -41,6 +46,23 @@ def _route(lat, lon, mode, minutes):
     rings = geom["coordinates"] if geom["type"] == "Polygon" else geom["coordinates"][0]
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(rings))
+    routing._cache_put_rows([
+        {
+            "cache_key": iso_key,
+            "kind": "isochrone",
+            "mode": mode,
+            "from_lat": round(float(lat), 6),
+            "from_lon": round(float(lon), 6),
+            "to_lat": None,
+            "to_lon": None,
+            "minutes": int(minutes),
+            "routing_source": routing.ROUTING_SOURCE_NETWORK,
+            "road_distance_m": None,
+            "travel_time_min": float(minutes),
+            "payload": {"rings": rings},
+            "created": routing._now(),
+        }
+    ])
     return rings
 
 
@@ -58,27 +80,51 @@ def _stats(rings_lonlat):
         x, y = row["_xy"]
         if box[0] <= x <= box[2] and box[1] <= y <= box[3] and point_in_polygon(x, y, proj):
             counts[row["category"]] = counts.get(row["category"], 0) + 1
-    # Population: isochrones can be concave, so sample the polygon on a 200 m raster
-    # and assign each sample its Census 2011 ward density.
-    pop, covered, step = 0.0, 0.0, 200.0
-    cell_area = step * step
-    wards = [w for w in census() if not (w["box"][2] < box[0] or w["box"][0] > box[2]
-                                          or w["box"][3] < box[1] or w["box"][1] > box[3])]
-    x = box[0] + step / 2
-    while x < box[2]:
-        y = box[1] + step / 2
-        while y < box[3]:
-            if point_in_polygon(x, y, proj):
-                for w in wards:
-                    if any(point_in_polygon(x, y, p) for p in w["polys"]):
-                        pop += w["population"] * cell_area / w["area_m2"]
-                        covered += cell_area
-                        break
-            y += step
-        x += step
-    cov = covered / area if area else 0
+    # Population: isochrones can be concave. Prefer Copernicus GHS-POP 2025 (100 m grid);
+    # fall back to 200 m raster sample of Census 2011 ward densities if unavailable.
+    rast = ghs_raster()
+    pop, covered = 0.0, 0.0
+    pop_year, pop_source = 2025, "ghs_pop_2025"
+    if rast is not None:
+        corners = [from_utm(box[0], box[1]), from_utm(box[2], box[1]), from_utm(box[2], box[3]), from_utm(box[0], box[3])]
+        min_lat, max_lat = min(c[0] for c in corners), max(c[0] for c in corners)
+        min_lon, max_lon = min(c[1] for c in corners), max(c[1] for c in corners)
+        r0 = max(0, int((rast["origin_lat"] - max_lat) // (-rast["dlat"])) - 1)
+        r1 = min(rast["rows"], int((rast["origin_lat"] - min_lat) // (-rast["dlat"])) + 2)
+        c0 = max(0, int((min_lon - rast["origin_lon"]) // rast["dlon"]) - 1)
+        c1 = min(rast["cols"], int((max_lon - rast["origin_lon"]) // rast["dlon"]) + 2)
+        vals = rast["vals"]
+        lat_c, lon_c, row_area = rast["lat_centers"], rast["lon_centers"], rast["row_px_area"]
+        for r in range(r0, r1):
+            la = float(lat_c[r])
+            px_area = float(row_area[r])
+            for c in range(c0, c1):
+                px, py = to_utm(la, float(lon_c[c]))
+                if box[0] <= px <= box[2] and box[1] <= py <= box[3] and point_in_polygon(px, py, proj):
+                    pop += float(vals[r, c])
+                    covered += px_area
+    else:
+        pop_year, pop_source = 2011, "census2011"
+        step = 200.0
+        cell_area = step * step
+        wards = [w for w in census() if not (w["box"][2] < box[0] or w["box"][0] > box[2]
+                                              or w["box"][3] < box[1] or w["box"][1] > box[3])]
+        x = box[0] + step / 2
+        while x < box[2]:
+            y = box[1] + step / 2
+            while y < box[3]:
+                if point_in_polygon(x, y, proj):
+                    for w in wards:
+                        if any(point_in_polygon(x, y, p) for p in w["polys"]):
+                            pop += w["population"] * cell_area / w["area_m2"]
+                            covered += cell_area
+                            break
+                y += step
+            x += step
+    cov = min(1.0, covered / area) if area else 0
     return dict(area_km2=round(area / 1e6, 2), counts={c: counts.get(c, 0) for c in BUNDLED},
-                population=round(pop) if cov >= 0.5 else None, population_coverage=round(cov, 2))
+                population=round(pop) if cov >= 0.5 else None, population_coverage=round(cov, 2),
+                population_year=pop_year, population_source=pop_source)
 
 
 def catchments(lat, lon, kind="residential", allow_network=True):

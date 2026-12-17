@@ -23,7 +23,9 @@ W = CONFIG["confidence"]["component_weights"]
 def overrides_for(features: dict, live: bool) -> dict:
     o = {}
     cov = features.get("pop.coverage")
-    o["census2011"] = dict(coverage=cov if cov is not None else 0.0)
+    c11_cov = features.get("pop.c11_coverage")
+    o["ghs_pop_2025"] = dict(coverage=cov if cov is not None else 0.0)
+    o["census2011"] = dict(coverage=(c11_cov if c11_cov is not None else cov) if (c11_cov is not None or cov is not None) else 0.0)
     d = features.get("air.station_m")
     o["aqi"] = dict(positional=max(0.0, 1 - d / 8000) if d is not None else 0.0)
     o["osm_roads"] = dict(coverage=1.0 if live else 0.0)

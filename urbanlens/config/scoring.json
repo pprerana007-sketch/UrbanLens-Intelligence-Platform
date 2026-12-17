@@ -67,9 +67,9 @@
          {"feature": "n1000.Food & drink", "label": "Restaurants and cafes within 1 km", "weight": 0.15, "norm": {"type": "saturate", "target": 20}},
          {"feature": "nearest.Fuel and charging", "label": "Nearest fuel or charging station", "unit": "m", "weight": 0.1, "norm": {"type": "decay", "full": 1000, "zero": 5000}}
        ]},
-      {"key": "neighbourhood", "name": "Population and neighbourhood suitability", "weight": 5, "datasets": ["census2011"],
+      {"key": "neighbourhood", "name": "Population and neighbourhood suitability", "weight": 5, "datasets": ["ghs_pop_2025", "census2011"],
        "indicators": [
-         {"feature": "pop.density", "label": "Population density (Census 2011)", "unit": "persons/km²", "weight": 0.7,
+         {"feature": "pop.density", "label": "Population density (GHS-POP 2025)", "unit": "persons/km²", "weight": 0.7,
           "norm": {"type": "band", "points": [[0, 2], [3000, 6], [8000, 10], [30000, 10], [50000, 6], [80000, 3]]}},
          {"feature": "pop.literacy", "label": "Literacy rate (Census 2011)", "unit": "%", "weight": 0.3, "norm": {"type": "range", "best": 90, "worst": 60}}
        ]}
@@ -80,10 +80,10 @@
     "label": "Commercial Suitability Score",
     "default_weights": {"demand": 20, "access": 15, "competition": 15, "connectivity": 15, "infrastructure": 10, "visibility": 10, "risk": 10, "parking": 5},
     "parameters": [
-      {"key": "demand", "name": "Target population and demand potential", "datasets": ["census2011", "osm"],
+      {"key": "demand", "name": "Target population and demand potential", "datasets": ["ghs_pop_2025", "census2011", "osm"],
        "indicators": [
-         {"feature": "pop.r1000", "label": "Residents within 1 km (Census 2011)", "weight": "@demand.population", "norm": {"type": "saturate", "target": "@demand.population_target"}},
-         {"feature": "workers.r1000", "label": "Workers resident within 1 km (Census 2011)", "weight": "@demand.workers", "norm": {"type": "saturate", "target": 25000}},
+         {"feature": "pop.r1000", "label": "Residents within 1 km (GHS-POP 2025)", "weight": "@demand.population", "norm": {"type": "saturate", "target": "@demand.population_target"}},
+         {"feature": "workers.r1000", "label": "Estimated workers within 1 km (scaled from 2011 ratio)", "weight": "@demand.workers", "norm": {"type": "saturate", "target": 25000}},
          {"feature": "pois.n500", "label": "Named destinations within 500 m (footfall proxy)", "weight": "@demand.footfall", "norm": {"type": "saturate", "target": 60}},
          {"feature": "anchor.n500", "label": "Complementary businesses within 500 m", "weight": "@demand.complementary", "norm": {"type": "saturate", "target": "@complementary_target"}}
        ]},
@@ -93,7 +93,7 @@
          {"feature": "nearest.Metro", "label": "Nearest metro station", "unit": "m", "weight": 0.35, "norm": {"type": "decay", "full": 500, "zero": 3000}},
          {"feature": "pois.n300", "label": "Named destinations within 300 m (walk-in activity)", "weight": 0.2, "norm": {"type": "saturate", "target": 25}}
        ]},
-      {"key": "competition", "name": "Competitor density and market conditions", "datasets": ["osm", "census2011"],
+      {"key": "competition", "name": "Competitor density and market conditions", "datasets": ["osm", "ghs_pop_2025"],
        "indicators": [
          {"feature": "comp.count", "label": "Competitors within the category radius", "weight": 0.5, "norm": {"type": "exp_penalty", "scale": "@competition.tolerance"}},
          {"feature": "comp.pop_per_outlet", "label": "Residents per outlet including a new one", "weight": 0.5, "norm": {"type": "saturate", "target": "@competition.people_per_outlet"}}
