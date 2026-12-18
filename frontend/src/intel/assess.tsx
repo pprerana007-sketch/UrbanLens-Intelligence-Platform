@@ -163,10 +163,10 @@ function PopulationContextCard({a}:{a:Assessment}){
  const literacy=a.features['pop.literacy']
  const growth=a.features['pop.growth_2011_2025']
  return <Card title="Population & Demographic Context" sub="Copernicus GHS-POP 2025 residential catchment & GBA ward density; Census 2011 retained for literacy and matched-footprint growth.">
-  <div className="kpis three">
-   <div className="score-tile"><small>RESIDENTS (1 KM · {prov?.year||2025})</small><div className="score-line"><strong>{fmtValue(pop1k,'')}</strong></div><p>{prov?.coverage_pct??0}% circle overlap{growth!=null?` · ${growth>0?'+':''}${growth.toFixed(1)}% vs 2011`:''}</p></div>
-   <div className="score-tile"><small>WARD DENSITY ({prov?.year||2025})</small><div className="score-line"><strong>{fmtValue(density,'')}</strong></div><p>persons per km²</p></div>
-   <div className="score-tile"><small>LITERACY RATE (2011)</small><div className="score-line"><strong>{literacy==null?'—':literacy.toFixed(1)}</strong><span>{literacy==null?'':'%'}</span></div><p>Census 2011 baseline</p></div>
+  <div className="kpis three pop-kpis">
+   <div className="score-tile compact-num"><small>RESIDENTS (1 KM · {prov?.year||2025})</small><div className="score-line"><strong>{fmtValue(pop1k,'')}</strong></div><p>{prov?.coverage_pct??0}% circle overlap{growth!=null?` · ${growth>0?'+':''}${growth.toFixed(1)}% vs 2011`:''}</p></div>
+   <div className="score-tile compact-num"><small>WARD DENSITY ({prov?.year||2025})</small><div className="score-line"><strong>{fmtValue(density,'')}</strong></div><p>persons per km²</p></div>
+   <div className="score-tile compact-num"><small>LITERACY RATE (2011)</small><div className="score-line"><strong>{literacy==null?'—':literacy.toFixed(1)}</strong><span>{literacy==null?'':'%'}</span></div><p>Census 2011 baseline</p></div>
   </div>
   <PopulationProvenanceBadges prov={prov}/>
  </Card>
@@ -300,7 +300,7 @@ export function Commercial(){
     <div className="kpis three">
      <ScoreTile label="Market opportunity indicator" value={a.result.opportunity?.score} sub={a.result.opportunity?.label}/>
      <div className="score-tile"><small>COMPETITION LEVEL</small><div className="score-line"><strong className="word">{a.result.competition_level?.level}</strong></div><p>{a.result.competition_level?.note}</p></div>
-     <div className="score-tile">
+     <div className="score-tile compact-num">
       <small>CUSTOMER CATCHMENT ({prov?.year||2025})</small>
       <div className="score-line"><strong>{fmtValue(a.features['pop.r1000'],'')}</strong></div>
       <p>residents within 1 km · {fmtValue(a.features['workers.r1000'],'')} workers (2011 ratio)</p>

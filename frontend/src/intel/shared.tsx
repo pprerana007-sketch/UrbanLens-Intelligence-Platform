@@ -316,19 +316,24 @@ export function RoutingSourceBadge({source,isFallback,cached}:{source:RoutingSou
 export function PopulationProvenanceBadges({prov}:{prov?:PopulationProvenance|null}){
  if(!prov)return null
  const c11=prov.epochs?.find(e=>e.dataset_key==='census2011')
- const epNum=prov.epoch??prov.year
+ const primaryLabel=prov.dataset_key==='ghs_pop_2025'
+  ?'Copernicus GHS-POP 2025 · Gridded'
+  :prov.dataset_key==='census2011'
+  ?'Census 2011 · Official Baseline'
+  :!prov.available
+  ?prov.observed_vs_estimated
+  :prov.provenance_label
  return <div className="pop-prov-block">
   <div className="ml-badges-row">
    <span className={'pop-badge '+(prov.is_estimated?'pop-badge-est':'pop-badge-obs')}>
     <i className="ml-swatch" style={{background:prov.is_estimated?'#cb651c':'#0f7b58'}} aria-hidden="true"/>
-    {prov.observed_vs_estimated}
+    {primaryLabel}
    </span>
-   {epNum&&<span className="pop-badge pop-badge-year">epoch: {epNum}</span>}
-   {prov.published&&<span className="pop-badge pop-badge-label">published: {prov.published}</span>}
-   <span className="pop-badge pop-badge-label">{prov.provenance_label}</span>
-   {c11&&prov.dataset_key!=='census2011'&&<span className="pop-badge pop-badge-obs">{c11.provenance_label}</span>}
+   {c11&&prov.dataset_key!=='census2011'&&<span className="pop-badge pop-badge-obs">Census 2011 · Literacy Baseline</span>}
   </div>
-  <p className="fine pop-prov-meta">{prov.note}{prov.growth?` · Matched-footprint growth (${prov.growth.from_year}–${prov.growth.to_year}): ${prov.growth.percent_change>0?'+':''}${prov.growth.percent_change}% (CAGR ${prov.growth.cagr_pct>0?'+':''}${prov.growth.cagr_pct}%/yr)`:''}</p>
+  {prov.growth
+   ?<p className="fine pop-prov-meta">Matched-footprint growth ({prov.growth.from_year}–{prov.growth.to_year}): <b>{prov.growth.percent_change>0?'+':''}{prov.growth.percent_change}%</b> (CAGR {prov.growth.cagr_pct>0?'+':''}{prov.growth.cagr_pct}%/yr)</p>
+   :!prov.available&&<p className="fine pop-prov-meta">{prov.note}</p>}
  </div>
 }
 
