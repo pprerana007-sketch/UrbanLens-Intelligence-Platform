@@ -313,11 +313,12 @@ def _access_summary_text(acc: dict) -> str:
     facs = acc.get("facilities") or []
     mode = acc.get("mode", "walk")
     if not acc.get("is_fallback"):
+        net_label = "OSM road network" if acc.get("routing_source") == routing.ROUTING_SOURCE_OSRM else "OSM/Valhalla road network"
         top = ", ".join(
             f"{f['label']} ({f['name']}: {f['road_distance_m']} m, {f['travel_time_min']} min)"
             for f in facs[:2]
         )
-        return f"Access ({mode}, OSM/Valhalla road network): {top}." if top else f"Access ({mode}, OSM/Valhalla road network)."
+        return f"Access ({mode}, {net_label}): {top}." if top else f"Access ({mode}, {net_label})."
     top = ", ".join(
         f"{f['label']} ({f['name']}: {f['straight_line_distance_m']} m straight-line)"
         for f in facs[:2]

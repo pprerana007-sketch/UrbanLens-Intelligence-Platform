@@ -146,7 +146,17 @@ FLOOD_FORBIDDEN_EXACT = {
 }
 
 # Commercial Market-Gap (Model 2) configuration & strict anti-leakage pool
-COMMERCIAL_TARGETS = ["Food & drink", "Healthcare", "Groceries", "Shopping"]
+COMMERCIAL_TARGETS = [
+    "Food & drink",
+    "Healthcare",
+    "Groceries",
+    "Shopping",
+    "Pharmacies",
+    "Education",
+    "Fitness",
+    "Banks & ATMs",
+    "Employment hubs",
+]
 COMMERCIAL_BASE_CONTEXT = [
     "cell.pop_density",
     "pop.r1000",
@@ -246,7 +256,12 @@ def assert_no_flood_leakage(feature_names: list[str]) -> None:
 
 def commercial_feature_list(target: str, include_growth: bool = True) -> list[str]:
     """Build strict anti-leakage feature list for a commercial Market-Gap target."""
-    base = [f for f in COMMERCIAL_BASE_CONTEXT if include_growth or f != "pop.growth_2011_2025"]
+    forbidden_for_target = {f"nearest.{target}", f"n1000.{target}"}
+    base = [
+        f
+        for f in COMMERCIAL_BASE_CONTEXT
+        if f not in forbidden_for_target and (include_growth or f != "pop.growth_2011_2025")
+    ]
     comp = [f"n1000.{cat}" for cat in COMMERCIAL_COMPLEMENTARY_POOL if cat != target]
     feats = base + [c for c in comp if c not in base]
     assert_no_commercial_leakage(target, feats)

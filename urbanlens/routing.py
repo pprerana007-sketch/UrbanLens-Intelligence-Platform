@@ -1,15 +1,17 @@
-"""Unified road-network routing and isochrone accessibility via Valhalla.
+"""Unified road-network routing and isochrone accessibility via Valhalla + OSRM.
 
 Uses Valhalla's ``/route`` and ``/isochrone`` endpoints (``URBANLENS_VALHALLA``,
-defaulting to the FOSSGIS public instance) with persistent SQLite caching in
-``route_cache`` so repeated requests are instant and offline-resilient.
+defaulting to the FOSSGIS public instance) with automatic fallback to the OSRM
+public router (``URBANLENS_OSRM``, defaulting to ``https://router.project-osrm.org``)
+whenever Valhalla fails or rate-limits. Persistent SQLite caching in ``route_cache``
+keeps repeated requests instant and offline-resilient.
 
 Strict fallback rule:
-If Valhalla is unreachable, times out, or returns an invalid response, this
-module falls back to a clearly labelled ``"straight_line_approximation"`` with
-``routing_source="straight_line_fallback"`` and ``confidence_reduced=True``.
-Straight-line distance is NEVER presented as road travel time (``travel_time_min``
-and ``road_distance_m`` are ``None`` on fallback).
+Only if BOTH Valhalla and OSRM are unreachable, time out, or return invalid
+responses does this module fall back to a clearly labelled
+``"straight_line_approximation"`` with ``routing_source="straight_line_fallback"``
+and ``confidence_reduced=True``. Straight-line distance is NEVER presented as road
+travel time (``travel_time_min`` and ``road_distance_m`` are ``None`` on fallback).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import time
 from typing import Sequence
 
 import httpx
@@ -27,14 +30,20 @@ from . import db, geo
 from .features import NEAREST_LIMIT, facility_indexes
 
 DEFAULT_VALHALLA = "https://valhalla1.openstreetmap.de"
+DEFAULT_OSRM = "https://router.project-osrm.org"
+USER_AGENT = "UrbanLens-Bengaluru/3.0"
 COSTING = {"walk": "pedestrian", "drive": "auto", "bicycle": "bicycle"}
+OSRM_PROFILES = {"walk": "foot", "drive": "driving", "bicycle": "bike"}
 FALLBACK_SPEEDS_KMH = {"walk": 4.8, "drive": 22.0, "bicycle": 14.0}
 ISOCHRONE_MINUTES = (5, 10, 15, 20, 30)
 
 ROUTING_SOURCE_NETWORK = "valhalla_road_network"
+ROUTING_SOURCE_OSRM = "osrm_road_network"
 ROUTING_SOURCE_FALLBACK = "straight_line_fallback"
 METHOD_NETWORK = "valhalla_road_network"
+METHOD_OSRM = "osrm_road_network"
 METHOD_FALLBACK = "straight_line_approximation"
+_RETRYABLE_STATUS = {429, 502, 503, 504}
 
 NEAREST_ACCESS_SPECS: list[tuple[str, str, str]] = [
     ("hospital", "Hospital / Clinic", "Healthcare"),
@@ -60,11 +69,22 @@ def valhalla_url() -> str:
     return os.getenv("URBANLENS_VALHALLA", DEFAULT_VALHALLA).rstrip("/")
 
 
+def osrm_url() -> str:
+    return os.getenv("URBANLENS_OSRM", DEFAULT_OSRM).rstrip("/")
+
+
 def valhalla_timeout() -> float:
     try:
-        return max(1.0, float(os.getenv("URBANLENS_VALHALLA_TIMEOUT", "8.0")))
+        return max(1.0, float(os.getenv("URBANLENS_VALHALLA_TIMEOUT", "10.0")))
     except ValueError:
-        return 8.0
+        return 10.0
+
+
+def osrm_timeout() -> float:
+    try:
+        return max(1.0, float(os.getenv("URBANLENS_OSRM_TIMEOUT", "10.0")))
+    except ValueError:
+        return 10.0
 
 
 def _now() -> str:
@@ -151,11 +171,16 @@ def _cache_get(cache_key: str) -> dict | None:
     _ensure_cache_table()
     with db.engine.connect() as conn:
         row = conn.execute(
-            select(db.route_cache.c.payload).where(db.route_cache.c.cache_key == cache_key)
+            select(db.route_cache.c.payload, db.route_cache.c.routing_source).where(
+                db.route_cache.c.cache_key == cache_key
+            )
         ).first()
     if not row or not row[0]:
         return None
-    return dict(row[0])
+    payload = dict(row[0])
+    if row[1] and "routing_source" not in payload:
+        payload["routing_source"] = row[1]
+    return payload
 
 
 def _cache_get_many(keys: Sequence[str]) -> dict[str, dict]:
@@ -164,11 +189,21 @@ def _cache_get_many(keys: Sequence[str]) -> dict[str, dict]:
     _ensure_cache_table()
     with db.engine.connect() as conn:
         rows = conn.execute(
-            select(db.route_cache.c.cache_key, db.route_cache.c.payload).where(
-                db.route_cache.c.cache_key.in_(list(keys))
-            )
+            select(
+                db.route_cache.c.cache_key,
+                db.route_cache.c.payload,
+                db.route_cache.c.routing_source,
+            ).where(db.route_cache.c.cache_key.in_(list(keys)))
         ).all()
-    return {k: dict(p) for k, p in rows if p}
+    out: dict[str, dict] = {}
+    for k, p, src in rows:
+        if not p:
+            continue
+        payload = dict(p)
+        if src and "routing_source" not in payload:
+            payload["routing_source"] = src
+        out[k] = payload
+    return out
 
 
 def _cache_put_rows(items: Sequence[dict]) -> None:
@@ -185,6 +220,29 @@ def _cache_put_rows(items: Sequence[dict]) -> None:
             conn.execute(db.route_cache.insert(), to_insert)
 
 
+def _http_get_with_retry(url: str, *, params: dict | None, timeout: float) -> httpx.Response:
+    """Issue a GET request with User-Agent and a brief single retry on transient 429/5xx."""
+    last_err: Exception | None = None
+    for attempt in range(2):
+        try:
+            resp = httpx.get(
+                url,
+                params=params,
+                headers={"User-Agent": USER_AGENT},
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            return resp
+        except httpx.HTTPStatusError as err:
+            last_err = err
+            if attempt == 0 and err.response is not None and err.response.status_code in _RETRYABLE_STATUS:
+                time.sleep(0.35)
+                continue
+            raise
+    assert last_err is not None
+    raise last_err
+
+
 def _fetch_valhalla_route(from_lat: float, from_lon: float, to_lat: float, to_lon: float, mode: str) -> dict:
     """Query Valhalla /route and return parsed polyline, road distance (m), and travel time (min)."""
     costing = COSTING[mode]
@@ -193,13 +251,11 @@ def _fetch_valhalla_route(from_lat: float, from_lon: float, to_lat: float, to_lo
         "costing": costing,
         "units": "kilometers",
     }
-    resp = httpx.get(
+    resp = _http_get_with_retry(
         valhalla_url() + "/route",
         params={"json": json.dumps(body)},
-        headers={"User-Agent": "UrbanLens-Local/3.0"},
         timeout=valhalla_timeout(),
     )
-    resp.raise_for_status()
     data = resp.json()
     trip = data["trip"]
     legs = trip["legs"]
@@ -237,7 +293,53 @@ def _fetch_valhalla_route(from_lat: float, from_lon: float, to_lat: float, to_lo
         "road_distance_m": round(dist_m, 1),
         "travel_time_min": round(time_min, 1),
         "costing": costing,
+        "routing_source": ROUTING_SOURCE_NETWORK,
     }
+
+
+def _fetch_osrm_route(from_lat: float, from_lon: float, to_lat: float, to_lon: float, mode: str) -> dict:
+    """Query OSRM /route/v1/{profile} and decode polyline6 geometry into [[lat, lon], ...]."""
+    profile = OSRM_PROFILES[mode]
+    url = f"{osrm_url()}/route/v1/{profile}/{float(from_lon)},{float(from_lat)};{float(to_lon)},{float(to_lat)}"
+    resp = _http_get_with_retry(
+        url,
+        params={"overview": "full", "geometries": "polyline6"},
+        timeout=osrm_timeout(),
+    )
+    data = resp.json()
+    if data.get("code") and data["code"] != "Ok":
+        raise ValueError(f"OSRM error: {data.get('code')}")
+    routes = data.get("routes") or []
+    if not routes:
+        raise ValueError("OSRM returned no routes")
+    first = routes[0]
+    geom = first.get("geometry")
+    coords = decode_polyline6(geom) if isinstance(geom, str) else [[float(p[1]), float(p[0])] for p in (geom or [])]
+    if len(coords) < 2:
+        raise ValueError("OSRM returned insufficient route coordinates")
+    dist_m = float(first["distance"])
+    time_sec = float(first["duration"])
+    # Public OSRM demo servers often run a single car profile for all URL profiles;
+    # if walk/bicycle speed is unrealistically fast, derive mode time along real road_distance_m.
+    if dist_m > 0 and time_sec > 0:
+        speed_kmh = (dist_m / time_sec) * 3.6
+        if (mode == "walk" and speed_kmh > 8.5) or (mode == "bicycle" and speed_kmh > 25.0):
+            time_sec = dist_m / (FALLBACK_SPEEDS_KMH[mode] * 1000.0 / 3600.0)
+    return {
+        "coordinates": coords,
+        "road_distance_m": round(dist_m, 1),
+        "travel_time_min": round(time_sec / 60.0, 1),
+        "costing": COSTING[mode],
+        "routing_source": ROUTING_SOURCE_OSRM,
+    }
+
+
+def _fetch_road_route(from_lat: float, from_lon: float, to_lat: float, to_lon: float, mode: str) -> dict:
+    """Try Valhalla first, automatically falling back to OSRM before raising."""
+    try:
+        return _fetch_valhalla_route(from_lat, from_lon, to_lat, to_lon, mode)
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, IndexError):
+        return _fetch_osrm_route(from_lat, from_lon, to_lat, to_lon, mode)
 
 
 def _build_network_route_response(
@@ -250,6 +352,8 @@ def _build_network_route_response(
     parsed: dict,
     cached: bool,
 ) -> dict:
+    source = parsed.get("routing_source", ROUTING_SOURCE_NETWORK)
+    is_osrm = source == ROUTING_SOURCE_OSRM
     return {
         "from": {"lat": round(float(from_lat), 6), "lon": round(float(from_lon), 6)},
         "to": {"lat": round(float(to_lat), 6), "lon": round(float(to_lon), 6)},
@@ -259,14 +363,18 @@ def _build_network_route_response(
         "road_distance_m": parsed["road_distance_m"],
         "straight_line_distance_m": straight_m,
         "travel_time_min": parsed["travel_time_min"],
-        "routing_source": ROUTING_SOURCE_NETWORK,
-        "method": METHOD_NETWORK,
+        "routing_source": ROUTING_SOURCE_OSRM if is_osrm else ROUTING_SOURCE_NETWORK,
+        "method": METHOD_OSRM if is_osrm else METHOD_NETWORK,
         "is_fallback": False,
         "confidence_reduced": False,
         "confidence": "road_network",
         "cached": cached,
-        "label": "Road Network (OSM/Valhalla)",
-        "note": "Actual road-network route computed via Valhalla over OpenStreetMap ways.",
+        "label": "Road Network (OSM)" if is_osrm else "Road Network (OSM/Valhalla)",
+        "note": (
+            "Actual road-network route computed via OSRM over OpenStreetMap ways."
+            if is_osrm
+            else "Actual road-network route computed via Valhalla over OpenStreetMap ways."
+        ),
     }
 
 
@@ -346,7 +454,8 @@ def route(
 
     if allow_network:
         try:
-            parsed = _fetch_valhalla_route(from_lat, from_lon, to_lat, to_lon, mode)
+            parsed = _fetch_road_route(from_lat, from_lon, to_lat, to_lon, mode)
+            source = parsed.get("routing_source", ROUTING_SOURCE_NETWORK)
             _cache_put_rows([
                 {
                     "cache_key": cache_key,
@@ -357,7 +466,7 @@ def route(
                     "to_lat": round(float(to_lat), 6),
                     "to_lon": round(float(to_lon), 6),
                     "minutes": None,
-                    "routing_source": ROUTING_SOURCE_NETWORK,
+                    "routing_source": source,
                     "road_distance_m": parsed["road_distance_m"],
                     "travel_time_min": parsed["travel_time_min"],
                     "payload": parsed,
@@ -386,7 +495,7 @@ def _fetch_valhalla_isochrone(lat: float, lon: float, mode: str, minutes: int) -
     resp = httpx.get(
         valhalla_url() + "/isochrone",
         params={"json": json.dumps(body)},
-        headers={"User-Agent": "UrbanLens-Local/3.0"},
+        headers={"User-Agent": USER_AGENT},
         timeout=max(valhalla_timeout(), 15.0),
     )
     resp.raise_for_status()
@@ -571,12 +680,12 @@ def nearest_access(
         def _worker(t: dict) -> tuple[str, dict | None, str | None]:
             r = t["row"]
             try:
-                parsed = _fetch_valhalla_route(lat, lon, r["lat"], r["lon"], mode)
+                parsed = _fetch_road_route(lat, lon, r["lat"], r["lon"], mode)
                 return t["cache_key"], parsed, None
             except (httpx.HTTPError, KeyError, ValueError, TypeError, IndexError) as err:
                 return t["cache_key"], None, type(err).__name__
 
-        with ThreadPoolExecutor(max_workers=min(4, len(to_fetch))) as pool:
+        with ThreadPoolExecutor(max_workers=min(2, len(to_fetch))) as pool:
             for ck, parsed, err_name in pool.map(_worker, to_fetch):
                 if parsed is not None:
                     fetched[ck] = parsed
@@ -602,7 +711,7 @@ def nearest_access(
                         "to_lat": round(float(r["lat"]), 6),
                         "to_lon": round(float(r["lon"]), 6),
                         "minutes": None,
-                        "routing_source": ROUTING_SOURCE_NETWORK,
+                        "routing_source": parsed.get("routing_source", ROUTING_SOURCE_NETWORK),
                         "road_distance_m": parsed["road_distance_m"],
                         "travel_time_min": parsed["travel_time_min"],
                         "payload": parsed,
@@ -693,12 +802,30 @@ def nearest_access(
     if not active:
         overall_source = ROUTING_SOURCE_NETWORK
         overall_method = METHOD_NETWORK
-    elif len(sources) == 1:
-        overall_source = next(iter(sources))
-        overall_method = METHOD_FALLBACK if overall_source == ROUTING_SOURCE_FALLBACK else METHOD_NETWORK
+        overall_label = "Road Network (OSM/Valhalla)"
+        overall_note = "All routes computed on OpenStreetMap road networks (cached in SQLite)."
+    elif any_fb:
+        overall_source = ROUTING_SOURCE_FALLBACK if len(sources) == 1 else "mixed"
+        overall_method = METHOD_FALLBACK if overall_source == ROUTING_SOURCE_FALLBACK else "mixed"
+        overall_label = "Straight-Line Fallback (Offline)"
+        overall_note = (
+            "One or more routes fell back to straight-line approximation because Valhalla and OSRM were unreachable. "
+            "Straight-line distances are never presented as road travel times."
+        )
+    elif sources == {ROUTING_SOURCE_NETWORK}:
+        overall_source = ROUTING_SOURCE_NETWORK
+        overall_method = METHOD_NETWORK
+        overall_label = "Road Network (OSM/Valhalla)"
+        overall_note = "All routes computed on OpenStreetMap road networks via Valhalla (cached in SQLite)."
     else:
-        overall_source = "mixed"
-        overall_method = "mixed"
+        overall_source = ROUTING_SOURCE_OSRM
+        overall_method = METHOD_OSRM
+        overall_label = "Road Network (OSM)"
+        overall_note = (
+            "All routes computed on OpenStreetMap road networks via OSRM (cached in SQLite)."
+            if sources == {ROUTING_SOURCE_OSRM}
+            else "All routes computed on OpenStreetMap road networks via Valhalla/OSRM (cached in SQLite)."
+        )
 
     return {
         "lat": round(float(lat), 6),
@@ -709,12 +836,7 @@ def nearest_access(
         "is_fallback": any_fb,
         "confidence_reduced": any_fb,
         "confidence": "reduced" if any_fb else "road_network",
-        "label": "Straight-Line Fallback (Offline)" if any_fb else "Road Network (OSM/Valhalla)",
-        "note": (
-            "One or more routes fell back to straight-line approximation because Valhalla was unreachable. "
-            "Straight-line distances are never presented as road travel times."
-            if any_fb
-            else "All routes computed on OpenStreetMap road networks via Valhalla (cached in SQLite)."
-        ),
+        "label": overall_label,
+        "note": overall_note,
         "facilities": facilities,
     }

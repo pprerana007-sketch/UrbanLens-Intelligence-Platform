@@ -255,7 +255,7 @@ class Phase3AssistantTests(unittest.TestCase):
         self.assertEqual(ass["ml_insights"]["outlier_model"], "IsolationForest")
         self.assertIn("XGBoost", ass["ml_insights"]["flood_susceptibility_model"])
         self.assertIsNotNone(ass["ml_insights"]["flood_top_shap_driver"])
-        self.assertIn(ass["access"]["routing_source"], ("valhalla_road_network", "straight_line_fallback", "mixed"))
+        self.assertIn(ass["access"]["routing_source"], ("valhalla_road_network", "osrm_road_network", "straight_line_fallback", "mixed"))
 
         self.assertIn("GHS-POP 2025", data["answer"])
         self.assertIn("XGBoost Flood Susceptibility", data["answer"])

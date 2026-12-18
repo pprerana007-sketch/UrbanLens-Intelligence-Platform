@@ -201,7 +201,7 @@ REGISTRY = {
         licence="Derived from open datasets (CC BY 4.0 / ODbL / Copernicus / OpenCity)", half_life_days=365,
         coverage="All 714 Bengaluru 1 km grid cells (point queries snap to nearest centroid)",
         resolution="1 km UTM grid (714 cells; 49 unsupervised + Spatial Block CV supervised features)",
-        attributes="PCA+KMeans (k=4), IsolationForest outliers, Cosine NearestNeighbors, XGBoost Flood Susceptibility + SHAP, LightGBM Commercial Market-Gap (4 categories) + SHAP",
+        attributes="PCA+KMeans (k=4), IsolationForest outliers, Cosine NearestNeighbors, XGBoost Flood Susceptibility + SHAP, LightGBM Commercial Market-Gap (9 targets across 12 categories) + SHAP",
         status="active" if _ML_AVAILABLE else "unavailable",
         limitations="Exploratory archetypes and static Spatial Block CV susceptibility/market-gap indicators; never alters deterministic RSS/CSS scores, does not forecast real-time floods, and never predicts commercial revenue or profit.",
         components=dict(completeness=0.9, reliability=0.8, positional=0.8, coverage=1.0) if _ML_AVAILABLE else dict(completeness=0.0, reliability=0.0, positional=0.0, coverage=0.0),

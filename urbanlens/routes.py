@@ -647,9 +647,9 @@ def ml_commercial_gap(
 ):
     """Structural commercial supply-vs-expected indicator (LightGBM + Spatial Block CV + SHAP).
 
-    Accepts the 4 trained ML categories (Food & drink, Healthcare, Groceries, Shopping)
-    or any of the 12 UrbanLens commercial category keys, documenting direct/proxy/unsupported
-    mappings transparently. Never implies guaranteed revenue, profit, or proven unmet demand.
+    Accepts the 9 trained ML categories or any of the 12 UrbanLens commercial
+    category keys, documenting direct and domain-proxy mappings transparently.
+    Never implies guaranteed revenue, profit, or proven unmet demand.
     """
     try:
         return ml.get_commercial_gap(lat, lon, category)

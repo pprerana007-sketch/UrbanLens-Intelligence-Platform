@@ -28,7 +28,17 @@ TRAIN_SCRIPT = ROOT / "scripts" / "train_ml.py"
 _lock = threading.Lock()
 _bundle: dict | None = None
 
-TRAINED_COMMERCIAL_CATEGORIES = ("Food & drink", "Healthcare", "Groceries", "Shopping")
+TRAINED_COMMERCIAL_CATEGORIES = (
+    "Food & drink",
+    "Healthcare",
+    "Groceries",
+    "Shopping",
+    "Pharmacies",
+    "Education",
+    "Fitness",
+    "Banks & ATMs",
+    "Employment hubs",
+)
 
 COMMERCIAL_TO_ML_MAP = {
     "restaurant": {
@@ -46,50 +56,50 @@ COMMERCIAL_TO_ML_MAP = {
         "proxy_type": "direct",
         "note": "Direct match to bundled OSM Groceries outlets.",
     },
+    "pharmacy": {
+        "ml_category": "Pharmacies",
+        "proxy_type": "direct",
+        "note": "Direct match to bundled OSM Pharmacies.",
+    },
+    "education": {
+        "ml_category": "Education",
+        "proxy_type": "direct",
+        "note": "Direct match to bundled OSM Education institutions.",
+    },
+    "fitness": {
+        "ml_category": "Fitness",
+        "proxy_type": "direct",
+        "note": "Direct match to bundled OSM Fitness centres.",
+    },
     "supermarket": {
         "ml_category": "Groceries",
         "proxy_type": "grouped_osm",
-        "note": "Bundled OSM groups supermarkets, convenience stores, and greengrocers under Groceries.",
+        "note": "Proxy model: Groceries (bundled OSM groups supermarkets, convenience stores, and greengrocers).",
     },
     "retail": {
         "ml_category": "Shopping",
         "proxy_type": "partial_osm",
-        "note": "Uses bundled OSM Shopping (malls and department stores) as a proxy; Clothing & retail tags require a live Overpass refresh.",
-    },
-    "pharmacy": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for Pharmacies. Trained ML categories are Food & drink, Healthcare, Groceries, and Shopping.",
-    },
-    "education": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for Educational institutions.",
+        "note": "Proxy model: Shopping (malls and department stores; Clothing & retail tags require a live Overpass refresh).",
     },
     "office": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for Office space (live-only OSM tag).",
-    },
-    "fitness": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for Fitness centres.",
+        "ml_category": "Employment hubs",
+        "proxy_type": "domain_proxy",
+        "note": "Proxy model: Employment hubs (mapped commercial and industrial zones; Office tags require a live Overpass refresh).",
     },
     "electronics": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for Electronics stores (live-only OSM tag).",
+        "ml_category": "Shopping",
+        "proxy_type": "domain_proxy",
+        "note": "Proxy model: Shopping (malls and department stores; Electronics tags require a live Overpass refresh).",
     },
     "salon": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for Salons & beauty (live-only OSM tag).",
+        "ml_category": "Fitness",
+        "proxy_type": "domain_proxy",
+        "note": "Proxy model: Fitness (neighbourhood discretionary lifestyle venues; Salon & beauty tags require a live Overpass refresh).",
     },
     "other": {
-        "ml_category": None,
-        "proxy_type": "unsupported",
-        "note": "No LightGBM market-gap model is trained for generic Other businesses.",
+        "ml_category": "Banks & ATMs",
+        "proxy_type": "domain_proxy",
+        "note": "Proxy model: Banks & ATMs (general commercial corridor activity proxy).",
     },
 }
 
@@ -190,7 +200,11 @@ def _get_bundle() -> dict:
         if _bundle is None:
             if BUNDLE_PATH.exists():
                 loaded = joblib.load(BUNDLE_PATH)
-                if "flood_susceptibility" in loaded and "commercial_market_gap" in loaded:
+                if (
+                    "flood_susceptibility" in loaded
+                    and "commercial_market_gap" in loaded
+                    and all(cat in loaded["commercial_market_gap"] for cat in TRAINED_COMMERCIAL_CATEGORIES)
+                ):
                     _bundle = loaded
                 else:
                     _bundle = _run_training()

@@ -615,6 +615,380 @@
         }
       ],
       "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Pharmacies": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Pharmacies)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.6867,
+      "r2_log": 0.6867,
+      "r2_count": 0.6393,
+      "mae": 2.0093,
+      "mae_count": 2.0093,
+      "mae_log": 0.4252,
+      "mean_actual": 4.1064,
+      "mean_expected": 3.6189,
+      "residual_mean": -0.4875,
+      "residual_std": 3.1914,
+      "status_counts": {
+        "Underserved Opportunity": 141,
+        "Balanced Market": 429,
+        "Saturated": 144
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Groceries",
+          "label": "groceries within 1 km",
+          "mean_abs_shap": 0.4545
+        },
+        {
+          "feature": "n1000.Healthcare",
+          "label": "healthcare within 1 km",
+          "mean_abs_shap": 0.1518
+        },
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.127
+        },
+        {
+          "feature": "pop.growth_2011_2025",
+          "label": "2011\u20132025 population growth (%)",
+          "mean_abs_shap": 0.0558
+        },
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.0533
+        },
+        {
+          "feature": "nearest.Metro",
+          "label": "distance to metro",
+          "mean_abs_shap": 0.0418
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Education": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Education)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.5497,
+      "r2_log": 0.5497,
+      "r2_count": 0.5176,
+      "mae": 3.6712,
+      "mae_count": 3.6712,
+      "mae_log": 0.4432,
+      "mean_actual": 8.6218,
+      "mean_expected": 7.4788,
+      "residual_mean": -1.1431,
+      "residual_std": 5.4815,
+      "status_counts": {
+        "Underserved Opportunity": 189,
+        "Balanced Market": 373,
+        "Saturated": 152
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.1689
+        },
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.1625
+        },
+        {
+          "feature": "n1000.Groceries",
+          "label": "groceries within 1 km",
+          "mean_abs_shap": 0.1026
+        },
+        {
+          "feature": "n1000.Healthcare",
+          "label": "healthcare within 1 km",
+          "mean_abs_shap": 0.0794
+        },
+        {
+          "feature": "nearest.Metro",
+          "label": "distance to metro",
+          "mean_abs_shap": 0.0719
+        },
+        {
+          "feature": "elevation_m",
+          "label": "mean elevation (m)",
+          "mean_abs_shap": 0.0717
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Fitness": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Fitness)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.6299,
+      "r2_log": 0.6299,
+      "r2_count": 0.6623,
+      "mae": 1.3625,
+      "mae_count": 1.3625,
+      "mae_log": 0.3993,
+      "mean_actual": 2.7073,
+      "mean_expected": 2.306,
+      "residual_mean": -0.4013,
+      "residual_std": 2.0635,
+      "status_counts": {
+        "Underserved Opportunity": 163,
+        "Balanced Market": 400,
+        "Saturated": 151
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.3316
+        },
+        {
+          "feature": "n1000.Banks & ATMs",
+          "label": "banks & atms within 1 km",
+          "mean_abs_shap": 0.1045
+        },
+        {
+          "feature": "n1000.Education",
+          "label": "education within 1 km",
+          "mean_abs_shap": 0.0729
+        },
+        {
+          "feature": "air.aqi",
+          "label": "air quality index (AQI)",
+          "mean_abs_shap": 0.0627
+        },
+        {
+          "feature": "pop.growth_2011_2025",
+          "label": "2011\u20132025 population growth (%)",
+          "mean_abs_shap": 0.0548
+        },
+        {
+          "feature": "elevation_m",
+          "label": "mean elevation (m)",
+          "mean_abs_shap": 0.0447
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Banks & ATMs": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Banks & ATMs)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.812,
+      "r2_log": 0.812,
+      "r2_count": 0.806,
+      "mae": 2.9731,
+      "mae_count": 2.9731,
+      "mae_log": 0.3945,
+      "mean_actual": 8.5602,
+      "mean_expected": 7.7514,
+      "residual_mean": -0.8088,
+      "residual_std": 5.2244,
+      "status_counts": {
+        "Underserved Opportunity": 124,
+        "Balanced Market": 469,
+        "Saturated": 121
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "nearest.Employment hubs",
+        "n1000.Employment hubs",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.4513
+        },
+        {
+          "feature": "n1000.Groceries",
+          "label": "groceries within 1 km",
+          "mean_abs_shap": 0.23
+        },
+        {
+          "feature": "n1000.Healthcare",
+          "label": "healthcare within 1 km",
+          "mean_abs_shap": 0.1193
+        },
+        {
+          "feature": "n1000.Bus stops",
+          "label": "bus stops within 1 km",
+          "mean_abs_shap": 0.08
+        },
+        {
+          "feature": "n1000.Parks & play",
+          "label": "parks & play within 1 km",
+          "mean_abs_shap": 0.0765
+        },
+        {
+          "feature": "n1000.Fitness",
+          "label": "fitness within 1 km",
+          "mean_abs_shap": 0.0686
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
+    },
+    "Employment hubs": {
+      "model": "LGBMRegressor",
+      "target": "log1p(n1000.Employment hubs)",
+      "cv_method": "5-fold Spatial Block CV (GroupKFold, 5 km x 5 km blocks)",
+      "r2": 0.4469,
+      "r2_log": 0.4469,
+      "r2_count": 0.4011,
+      "mae": 2.9848,
+      "mae_count": 2.9848,
+      "mae_log": 0.5652,
+      "mean_actual": 4.7269,
+      "mean_expected": 3.6849,
+      "residual_mean": -1.042,
+      "residual_std": 5.4166,
+      "status_counts": {
+        "Underserved Opportunity": 139,
+        "Balanced Market": 470,
+        "Saturated": 105
+      },
+      "feature_names": [
+        "cell.pop_density",
+        "pop.r1000",
+        "pop.growth_2011_2025",
+        "nearest.Metro",
+        "nearest.Bus stops",
+        "n1000.Metro",
+        "n1000.Bus stops",
+        "air.aqi",
+        "flood.exposure",
+        "elevation_m",
+        "n1000.Food & drink",
+        "n1000.Healthcare",
+        "n1000.Groceries",
+        "n1000.Shopping",
+        "n1000.Pharmacies",
+        "n1000.Education",
+        "n1000.Banks & ATMs",
+        "n1000.Fitness",
+        "n1000.Parks & play"
+      ],
+      "top_features": [
+        {
+          "feature": "n1000.Food & drink",
+          "label": "food & drink within 1 km",
+          "mean_abs_shap": 0.3727
+        },
+        {
+          "feature": "nearest.Metro",
+          "label": "distance to metro",
+          "mean_abs_shap": 0.1947
+        },
+        {
+          "feature": "n1000.Bus stops",
+          "label": "bus stops within 1 km",
+          "mean_abs_shap": 0.112
+        },
+        {
+          "feature": "n1000.Healthcare",
+          "label": "healthcare within 1 km",
+          "mean_abs_shap": 0.0782
+        },
+        {
+          "feature": "air.aqi",
+          "label": "air quality index (AQI)",
+          "mean_abs_shap": 0.0736
+        },
+        {
+          "feature": "pop.growth_2011_2025",
+          "label": "2011\u20132025 population growth (%)",
+          "mean_abs_shap": 0.0681
+        }
+      ],
+      "disclaimer": "Structural supply-vs-expected indicator comparing out-of-fold Spatial Block CV expectations against mapped OSM outlets within 1 km. Never guarantees revenue, profit, or proven unmet demand."
     }
   }
 }

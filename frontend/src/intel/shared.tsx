@@ -120,8 +120,6 @@ export function ConfidencePanel({c}:{c:Conf}){
   <div className="table-wrap"><table><thead><tr><th>Dataset</th><th>Confidence</th><th>Completeness</th><th>Reliability</th><th>Recency</th><th>Positional</th><th>Coverage here</th></tr></thead><tbody>
    {Object.entries(c.datasets).map(([k,d])=><tr key={k}><th>{k}</th><td>{ten(d.score)}</td>{['completeness','reliability','recency','positional','coverage'].map(x=><td key={x}>{Math.round(d.components[x]*100)}%</td>)}</tr>)}
   </tbody></table></div>
-  {c.outdated.length>0&&<p className="warn">Outdated: {c.outdated.map(d=>`${d.name} (updated ${d.updated})`).join('; ')}</p>}
-  {c.incomplete.length>0&&<p className="warn">Incomplete here: {c.incomplete.map(d=>d.name).join('; ')}</p>}
  </Card>
 }
 
@@ -303,14 +301,15 @@ export function RoutingModeSelector({mode,onChange,disabled}:{mode:RoutingMode;o
 
 export function RoutingSourceBadge({source,isFallback,cached}:{source:RoutingSource|string|null|undefined;isFallback?:boolean;cached?:boolean}){
  if(!source)return null
- const fallback=isFallback||source==='straight_line_fallback'||source==='mixed'
+ const fallback=Boolean(isFallback||source==='straight_line_fallback')
  if(fallback){
   return <span className="route-badge route-badge-fallback" role="status">
    <i className="ml-swatch" style={{background:'#c67d23'}} aria-hidden="true"/>Straight-Line Fallback (Offline)
   </span>
  }
+ const label=source==='osrm_road_network'?'Road Network (OSM)':'Road Network (OSM/Valhalla)'
  return <span className="route-badge route-badge-network" role="status">
-  <i className="ml-swatch" style={{background:'#0f7b58'}} aria-hidden="true"/>Road Network (OSM/Valhalla){cached?' · cached':''}
+  <i className="ml-swatch" style={{background:'#0f7b58'}} aria-hidden="true"/>{label}{cached?' · cached':''}
  </span>
 }
 
@@ -400,19 +399,14 @@ export function CommercialGapCard({lat,lon,category}:{lat:number;lon:number;cate
  return <Card title="ML Market-Gap Indicator (LightGBM + SHAP)" sub="Out-of-fold Spatial Block CV comparison of expected vs mapped 1 km OSM outlets. Structural indicator only—never guaranteed revenue, profit, or proven unmet demand." className="ml-supervised-card">
   {loading&&<p className="fine">Loading commercial market-gap model…</p>}
   {error&&<p className="fine">Commercial market-gap unavailable ({error}).</p>}
-  {data&&!data.supported&&<>
-   <div className="ml-badges-row">
-    <span className="ml-badge" style={{background:st.bg,borderColor:st.border,color:st.text}}>No direct trained proxy ({data.category})</span>
-   </div>
-   <p className="warn ml-notice-box">{data.disclaimer}</p>
-  </>}
+  {data&&!data.supported&&<p className="fine">{data.disclaimer}</p>}
   {data&&data.supported&&<>
    <div className="ml-badges-row">
     <span className="ml-badge" style={{background:st.bg,borderColor:st.border,color:st.text}}>
      <i className="ml-swatch" style={{background:st.text}} aria-hidden="true"/>{data.status}
     </span>
     {data.cv_metrics&&<span className="pop-badge pop-badge-year">Spatial CV R² {data.cv_metrics.r2.toFixed(3)} · MAE {data.cv_metrics.mae.toFixed(2)}</span>}
-    <span className="pop-badge pop-badge-label">Model: {data.mapped_category}{data.proxy_type!=='direct'?` (${data.proxy_type.replace('_',' ')})`:''}</span>
+    <span className="pop-badge pop-badge-label">{data.proxy_type==='direct'?`Model: ${data.mapped_category}`:`Proxy model: ${data.mapped_category}`}</span>
    </div>
    <div className="terrain-strip">
     <div><small>Expected outlets (1 km)</small><b>{data.expected_outlets?.toFixed(1)}</b></div>

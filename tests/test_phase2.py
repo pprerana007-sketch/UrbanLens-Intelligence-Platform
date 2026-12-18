@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import app  # noqa: E402
 from scripts import train_ml  # noqa: E402
 from urbanlens import datasets, features, grid, ml, population  # noqa: E402
+from urbanlens.config import CONFIG  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MG_ROAD = (12.9756, 77.6066)
@@ -192,7 +193,7 @@ class SupervisedMLTests(unittest.TestCase):
         self.assertFalse(fdata["real_time_forecast_available"])
         self.assertIn("elevation_m", fdata["terrain"])
 
-        # Commercial market-gap endpoint (direct, grouped proxy, unsupported UrbanLens cat, and invalid 400)
+        # Commercial market-gap endpoint (direct, grouped/domain proxies across all 12 categories, and invalid 400)
         rc = self.client.get(f"/api/ml/commercial-gap?lat={MG_ROAD[0]}&lon={MG_ROAD[1]}&category=restaurant")
         self.assertEqual(rc.status_code, 200)
         cdata = rc.json()
@@ -209,8 +210,18 @@ class SupervisedMLTests(unittest.TestCase):
 
         rph = self.client.get(f"/api/ml/commercial-gap?lat={MG_ROAD[0]}&lon={MG_ROAD[1]}&category=pharmacy")
         self.assertEqual(rph.status_code, 200)
-        self.assertFalse(rph.json()["supported"])
-        self.assertEqual(rph.json()["status"], "unsupported")
+        self.assertTrue(rph.json()["supported"])
+        self.assertEqual(rph.json()["mapped_category"], "Pharmacies")
+        self.assertEqual(rph.json()["proxy_type"], "direct")
+
+        for cat_key in CONFIG["commercial"]["categories"]:
+            rcat = self.client.get(f"/api/ml/commercial-gap?lat={MG_ROAD[0]}&lon={MG_ROAD[1]}&category={cat_key}")
+            self.assertEqual(rcat.status_code, 200, cat_key)
+            cat_data = rcat.json()
+            self.assertTrue(cat_data["supported"], cat_key)
+            self.assertIn(cat_data["status"], ("Underserved Opportunity", "Balanced Market", "Saturated"))
+            self.assertEqual(len(cat_data["top_drivers"]), 3, cat_key)
+            self.assertIsNotNone(cat_data["expected_outlets"], cat_key)
 
         rbad = self.client.get(f"/api/ml/commercial-gap?lat={MG_ROAD[0]}&lon={MG_ROAD[1]}&category=casino")
         self.assertEqual(rbad.status_code, 400)

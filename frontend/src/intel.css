@@ -237,7 +237,8 @@ tr.current th,tr.current td{background:#eef7f2}
 .transparency-body{margin-top:12px;display:flex;flex-direction:column;gap:12px}
 .status-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid transparent;white-space:nowrap}
 .status-active{background:#e5f4ec;border-color:#b3dec7;color:#084e38}
-.status-historical_baseline{background:#eef3f8;border-color:#c8d8e8;color:#1c3d5e}
+.status-baseline{background:#f1f4f6;border-color:#cfd8df;color:#475569}
+.status-historical_baseline{background:#f1f4f6;border-color:#cfd8df;color:#475569}
 .status-outdated_warning{background:#fdf1e6;border-color:#f0cba8;color:#7d3b0b}
 .status-unavailable{background:#fdeceb;border-color:#f1b8b2;color:#8c2319}
 .status-unverified,.status-manual{background:#fff5e8;border-color:#f1d3a6;color:#6b4211}
@@ -251,9 +252,13 @@ tr.current th,tr.current td{background:#eef7f2}
 .dd-head small{display:block;color:var(--sub);font-size:12px}
 .dd-item p{margin:0;font-size:12.5px;color:#38524c}
 .dd-item a{font-size:12.5px;font-weight:700;align-self:flex-start}
-.data-health-summary{margin-bottom:12px}
-.data-health-alerts{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
-.data-health-alerts .warn{margin:0}
-.ds-row-off{background:#fdf6f5}
-.ds-limit-cell{white-space:normal;min-width:240px;max-width:360px;line-height:1.45}
-@media (max-width:720px){.terrain-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.water-grid{grid-template-columns:1fr}}
+.data-health-summary{margin-bottom:14px}
+.ds-health-table{width:100%;white-space:normal;table-layout:fixed}
+.ds-health-table th,.ds-health-table td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.ds-health-table th:nth-child(1),.ds-health-table td:nth-child(1){width:34%}
+.ds-health-table th:nth-child(2),.ds-health-table td:nth-child(2){width:13%}
+.ds-health-table th:nth-child(3),.ds-health-table td:nth-child(3){width:11%}
+.ds-health-table th:nth-child(4),.ds-health-table td:nth-child(4){width:15%}
+.ds-health-table th:nth-child(5),.ds-health-table td:nth-child(5){width:27%}
+.ds-source{color:var(--sub);font-weight:400;line-height:1.4}
+@media (max-width:720px){.terrain-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.water-grid{grid-template-columns:1fr}.ds-health-table{table-layout:auto;min-width:620px}}

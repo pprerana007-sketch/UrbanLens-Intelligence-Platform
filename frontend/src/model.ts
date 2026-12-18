@@ -200,7 +200,7 @@ export type MLCellsResponse = {
   cells: MLCellSummary[]
 }
 export type RoutingMode = 'walk' | 'drive' | 'bicycle'
-export type RoutingSource = 'valhalla_road_network' | 'straight_line_fallback' | 'mixed'
+export type RoutingSource = 'valhalla_road_network' | 'osrm_road_network' | 'straight_line_fallback' | 'mixed'
 export type RouteResponse = {
   from: { lat: number; lon: number }
   to: { lat: number; lon: number }
@@ -210,8 +210,8 @@ export type RouteResponse = {
   road_distance_m: number | null
   straight_line_distance_m: number
   travel_time_min: number | null
-  routing_source: 'valhalla_road_network' | 'straight_line_fallback'
-  method: 'valhalla_road_network' | 'straight_line_approximation'
+  routing_source: 'valhalla_road_network' | 'osrm_road_network' | 'straight_line_fallback'
+  method: 'valhalla_road_network' | 'osrm_road_network' | 'straight_line_approximation'
   is_fallback: boolean
   confidence_reduced: boolean
   confidence: string
@@ -232,8 +232,8 @@ export type NearestAccessFacility = {
   road_distance_m: number | null
   travel_time_min: number | null
   coordinates: [number, number][]
-  routing_source: 'valhalla_road_network' | 'straight_line_fallback' | null
-  method: 'valhalla_road_network' | 'straight_line_approximation' | null
+  routing_source: 'valhalla_road_network' | 'osrm_road_network' | 'straight_line_fallback' | null
+  method: 'valhalla_road_network' | 'osrm_road_network' | 'straight_line_approximation' | null
   is_fallback: boolean
   confidence_reduced: boolean
   cached: boolean

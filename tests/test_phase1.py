@@ -125,6 +125,45 @@ class RoutingTests(unittest.TestCase):
         ck = routing._route_cache_key(12.9111, 77.5911, 12.9222, 77.6022, "bicycle")
         self.assertIsNone(routing._cache_get(ck))
 
+    def test_osrm_fallback_when_valhalla_fails_or_rate_limits(self):
+        pts = [[12.9597, 77.5889], [12.9610, 77.5902], [12.9625, 77.5918]]
+        osrm_resp = MagicMock()
+        osrm_resp.raise_for_status.return_value = None
+        osrm_resp.json.return_value = {
+            "code": "Ok",
+            "routes": [
+                {
+                    "geometry": routing.encode_polyline6(pts),
+                    "distance": 480.0,
+                    "duration": 360.0,
+                }
+            ],
+        }
+
+        def _valhalla_fails_osrm_ok(url, **kwargs):
+            if "router.project-osrm.org" in url:
+                return osrm_resp
+            raise httpx.ReadTimeout("valhalla timeout")
+
+        with patch("urbanlens.routing.httpx.get", side_effect=_valhalla_fails_osrm_ok):
+            res = routing.route(12.9597, 77.5889, 12.9625, 77.5918, mode="walk")
+        self.assertEqual(res["routing_source"], "osrm_road_network")
+        self.assertEqual(res["method"], "osrm_road_network")
+        self.assertEqual(res["label"], "Road Network (OSM)")
+        self.assertFalse(res["is_fallback"])
+        self.assertFalse(res["confidence_reduced"])
+        self.assertEqual(res["road_distance_m"], 480.0)
+        self.assertEqual(res["travel_time_min"], 6.0)
+        self.assertEqual(len(res["coordinates"]), 3)
+
+        # Verify cached as osrm_road_network in SQLite
+        with patch("urbanlens.routing.httpx.get", side_effect=httpx.ConnectError("offline")) as mock_off:
+            cached_res = routing.route(12.9597, 77.5889, 12.9625, 77.5918, mode="walk")
+        mock_off.assert_not_called()
+        self.assertTrue(cached_res["cached"])
+        self.assertEqual(cached_res["routing_source"], "osrm_road_network")
+        self.assertEqual(cached_res["label"], "Road Network (OSM)")
+
     def test_isochrones_for_walk_drive_and_bicycle(self):
         with patch("urbanlens.routing.httpx.get", return_value=_mock_valhalla_isochrone_response(12.9711, 77.5911)):
             iso = routing.isochrones(12.9711, 77.5911, mode="bicycle", minutes_list=(5, 10, 15, 20, 30))

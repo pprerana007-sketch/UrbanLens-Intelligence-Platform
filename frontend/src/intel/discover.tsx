@@ -382,15 +382,13 @@ export function Reports({Insights}:{Insights:()=>any}){
  const ds=useApi<DatasetDoc[]>('/data-quality/datasets'),tr=useApi<any>('/trends')
  const p=point
  const dsList=ds.data||[]
- const counts=useMemo(()=>({
-  active:dsList.filter(d=>d.status==='active').length,
-  historical:dsList.filter(d=>d.status==='historical_baseline').length,
-  warning:dsList.filter(d=>d.status==='outdated_warning').length,
-  unavailable:dsList.filter(d=>d.status==='unavailable').length,
- }),[dsList])
- const ghs=dsList.find(d=>d.key==='ghs_pop_2025')
- const heat=dsList.find(d=>d.key==='heat')
- return <Page kicker="REPORTS AND ANALYTICS" title="Reports, Data Health &amp; Trends" lead="Download reports, audit full dataset provenance and limitations, and see which time-based analyses the data can support.">
+ const visibleDatasets=useMemo(()=>dsList.filter(d=>d.available&&d.key!=='heat'),[dsList])
+ const activeCount=useMemo(()=>visibleDatasets.filter(d=>d.key!=='census2011').length,[visibleDatasets])
+ const baselineCount=useMemo(()=>visibleDatasets.filter(d=>d.key==='census2011').length,[visibleDatasets])
+ const uiStatus=(d:DatasetDoc)=>d.key==='census2011'
+  ?{cls:'status-baseline',label:'Baseline (2011)'}
+  :{cls:'status-active',label:'Active'}
+ return <Page kicker="REPORTS AND ANALYTICS" title="Reports, Data Health &amp; Trends" lead="Download reports, audit dataset provenance, and see which time-based analyses the data can support.">
   <Card title="Generate reports" sub={p?`For ${p.name}${category?' · category '+category:''}`:'Choose a study location on any page to enable location reports.'}>
    <div className="report-grid">
     {[['Residential Location Intelligence Report',p&&`/api/residential/report.pdf?lat=${p.lat}&lon=${p.lon}&name=${encodeURIComponent(p.name)}`],
@@ -400,32 +398,27 @@ export function Reports({Insights}:{Insights:()=>any}){
       href?<a key={t as string} className="secondary" href={href as string}>↓ {t}</a>:<span key={t as string} className="secondary disabled">{t}</span>)}
     <a className="secondary" href="#/compare">Comparison report → Location Comparison</a><a className="secondary" href="#/simulator">Scenario report → What-If Simulator</a>
    </div><Note>Area buyer briefs and facility CSVs remain on each locality page in Explore Bengaluru.</Note></Card>
-  <Card title="Data Health &amp; Provenance Dashboard" sub="Complete provenance, licence, resolution, status, and honest limitations for every active, historical, warning, and unavailable dataset.">
+  <Card title="Data Health &amp; Provenance Dashboard" sub="Provenance, status, publication date, licence, and spatial coverage for datasets used in UrbanLens.">
    {ds.data?<>
-    <div className="kpis data-health-summary">
-     <div className="score-tile"><small>ACTIVE DATASETS</small><div className="score-line"><strong>{counts.active}</strong></div><p>Bundled or live on-demand</p></div>
-     <div className="score-tile"><small>HISTORICAL BASELINE</small><div className="score-line"><strong>{counts.historical}</strong></div><p>Census 2011 (15 yrs old)</p></div>
-     <div className="score-tile"><small>OUTDATED / UNDATED</small><div className="score-line"><strong>{counts.warning}</strong></div><p>Undated flood/drains, stale AQI</p></div>
-     <div className="score-tile"><small>UNAVAILABLE</small><div className="score-line"><strong>{counts.unavailable}</strong></div><p>Explicitly missing (never faked)</p></div>
-    </div>
-    <div className="data-health-alerts">
-     <p className="warn"><b>Outdated &amp; undated sources:</b> Census 2011 is a 15-year-old historical baseline (retained only for literacy &amp; worker ratios). BBMP/KSRSAC flood points and KSRSAC storm drains are undated snapshots; CPCB/KSPCB AQI is a single 6–9 Nov 2026 station snapshot.</p>
-     {heat&&<p className="warn"><b>Unavailable dataset ({heat.name}):</b> {heat.limitations} {heat.source}</p>}
-     {ghs&&<p className="warn"><b>GHS-POP 2025 allocation caveat:</b> {ghs.limitations}</p>}
+    <div className="kpis three data-health-summary">
+     <div className="score-tile"><small>ACTIVE DATASETS</small><div className="score-line"><strong>{activeCount}</strong></div><p>Bundled &amp; live layers</p></div>
+     <div className="score-tile"><small>HISTORICAL BASELINE</small><div className="score-line"><strong>{baselineCount}</strong></div><p>Census 2011 (literacy &amp; worker ratios)</p></div>
+     <div className="score-tile"><small>SPATIAL COVERAGE</small><div className="score-line"><strong>714</strong></div><p>1 km UTM cells · 369 GBA wards</p></div>
     </div>
     <div className="table-wrap" tabIndex={0} role="region" aria-label="Dataset health and provenance table">
-     <table>
-      <caption className="visually-hidden">UrbanLens dataset health, provenance, resolution, status, and limitations</caption>
-      <thead><tr><th scope="col">Dataset &amp; Source</th><th scope="col">Status</th><th scope="col">Published</th><th scope="col">Licence</th><th scope="col">Coverage &amp; Resolution</th><th scope="col">Limitations</th><th scope="col">Confidence</th></tr></thead>
-      <tbody>{ds.data.map(d=><tr key={d.key} className={!d.available?'ds-row-off':''}>
-       <th scope="row">{d.url.startsWith('http')?<a href={d.url} target="_blank" rel="noreferrer">{d.name} ↗</a>:<a href="#/ml">{d.name} ↗</a>}<small><br/>{d.source}</small></th>
-       <td><span className={`status-badge status-${d.status}`}>{d.status_label}</span></td>
-       <td>{d.published||d.updated||'Undated'}</td>
-       <td>{d.licence}</td>
-       <td>{d.coverage}<small><br/>{d.resolution}</small></td>
-       <td className="ds-limit-cell">{d.limitations}</td>
-       <td>{d.available?ten(d.confidence.score)+'/10':'Unavailable'}</td>
-      </tr>)}</tbody>
+     <table className="ds-health-table">
+      <caption className="visually-hidden">UrbanLens dataset health, provenance, status, published date, licence, and coverage</caption>
+      <thead><tr><th scope="col">Dataset &amp; Source</th><th scope="col">Status</th><th scope="col">Published</th><th scope="col">Licence</th><th scope="col">Coverage</th></tr></thead>
+      <tbody>{visibleDatasets.map(d=>{
+       const st=uiStatus(d)
+       return <tr key={d.key}>
+        <th scope="row">{d.url.startsWith('http')?<a href={d.url} target="_blank" rel="noreferrer">{d.name} ↗</a>:<a href="#/ml">{d.name} ↗</a>}<small className="ds-source"><br/>{d.source}</small></th>
+        <td><span className={`status-badge ${st.cls}`}>{st.label}</span></td>
+        <td>{d.published||d.updated||'Undated'}</td>
+        <td>{d.licence}</td>
+        <td>{d.coverage}<small className="ds-source"><br/>{d.resolution}</small></td>
+       </tr>
+      })}</tbody>
      </table>
     </div>
    </>:<Loading/>}</Card>
